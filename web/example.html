@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NCA material: the decoder as a module</title>
+<style>
+  body { margin: 24px; background: #151515; color: #ddd; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size: 17px; margin: 0 0 4px; font-weight: 600; }
+  p { margin: 0 0 14px; color: #999; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  figure { margin: 0; }
+  canvas { width: 384px; height: 384px; display: block; background: #222; }
+  figcaption { margin-top: 4px; color: #999; font-size: 12px; }
+</style>
+<h1>NCA material, grown by web/nca.js</h1>
+<p id="note">Growing…</p>
+<div class="row">
+  <figure><canvas id="colour"></canvas><figcaption>Colour</figcaption></figure>
+  <figure><canvas id="normal"></canvas><figcaption>Normal map</figcaption></figure>
+  <figure><canvas id="rough"></canvas><figcaption>Roughness</figcaption></figure>
+</div>
+<script type="module">
+// Serve the repository's root (python -m http.server) and open web/example.html.
+//   ?file=../materials/brick_fast.nca   which material (default: gravel, fast-decoding version)
+//   ?seed=2                             which variation
+import { createNCA } from "./nca.js";
+
+const q = new URLSearchParams(location.search), note = document.getElementById("note");
+const file = q.get("file") || "../materials/gravel_fast.nca", seed = +(q.get("seed") || 1);
+try {
+  const nca = createNCA();                                    // the decoder, on a hidden canvas of its own
+  const answer = await fetch(file);
+  if (!answer.ok) throw new Error(`${file}: ${answer.status}`);
+  const mat = nca.load(await answer.arrayBuffer());
+  const settings = { quality: 4, area: 64, seed, budget: Infinity };   // 1,024 px, as wide as the photo, all at once
+  const first = await nca.grow(mat, settings);                // includes making the shaders
+  nca.free(first.img); nca.free(first.maps);
+  const t = await nca.grow(mat, settings);
+  const colour = nca.pixels(t.img), maps = t.maps ? nca.pixels(t.maps) : null, n = t.size;
+  nca.free(t.img); nca.free(t.maps);
+
+  const show = (id, rgba) => {                                // rows come from the top of the picture, as a canvas wants them
+    const c = document.getElementById(id); c.width = c.height = n;
+    c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), n, n), 0, 0);
+  };
+  show("colour", colour);
+  if (maps) {
+    const normal = new Uint8Array(maps), rough = new Uint8Array(maps.length);
+    for (let i = 0; i < maps.length; i += 4) { normal[i + 3] = 255; rough[i] = rough[i + 1] = rough[i + 2] = maps[i + 3]; rough[i + 3] = 255; }
+    show("normal", normal); show("rough", rough);
+  }
+  note.textContent = `${file}: ${mat.bytes.toLocaleString()} bytes -> ${n} x ${n} px, variation ${seed}. ` +
+    `Grown in ${(t.seconds * 1000).toFixed(0)} ms (the first time, with the shaders to make: ${(first.seconds * 1000).toFixed(0)} ms).`;
+  window.result = { size: n, colour, maps, seconds: t.seconds };   // for whoever wants to check the pixels
+} catch (err) {
+  note.textContent = String(err);
+  throw err;
+}
+</script>

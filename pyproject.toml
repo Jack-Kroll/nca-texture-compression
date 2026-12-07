@@ -1,0 +1,19 @@
+# The library part (nca/: model, file format, decoder, what is found in a photo) as an installable package:
+#   pip install -e .        then: from nca import export, render
+# The scripts at the top of the repository (make.py, train*.py, prompt.py, serve.py) are run from a checkout
+# and are not installed.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nca-materials"
+version = "0.1.0"
+description = "Surface materials as a few kilobytes of cellular-automaton rules: training, file format and decoders"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["torch", "torchvision", "pillow", "numpy", "scipy", "scikit-image"]
+
+[tool.setuptools]
+packages = ["nca"]

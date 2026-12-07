@@ -1,0 +1,917 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NCA materials</title>
+<style>
+  :root { color-scheme: dark; --bg:#141516; --panel:#1d1f21; --line:#2e3134; --text:#e8e6e1; --dim:#9a9891; --accent:#d9b44a; }
+  * { box-sizing: border-box; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; display:flex; }
+  #stage { flex:1 1 auto; position:relative; min-width:0; }
+  canvas#view { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  canvas#view.drag { cursor:grabbing; }
+  #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,21,22,.85); border:1px solid var(--line); border-radius:8px; padding:10px 16px; display:none; }
+  #hud { position:absolute; left:12px; bottom:12px; background:rgba(20,21,22,.75); border-radius:6px; padding:4px 10px; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; pointer-events:none; }
+  #err { position:absolute; left:12px; top:12px; color:#ff8a7a; max-width:80%; white-space:pre-wrap; }
+  aside { flex:0 0 300px; background:var(--panel); border-left:1px solid var(--line); padding:18px; overflow-y:auto; }
+  h1 { font-size:17px; margin:0 0 4px; font-weight:600; }
+  p.sub { margin:0 0 6px; color:var(--dim); font-size:13px; }
+  label { display:block; font-size:12px; color:var(--dim); margin:14px 0 4px; }
+  select, button { font:inherit; color:var(--text); background:#2a2d30; border:1px solid var(--line); border-radius:5px; padding:7px 10px; }
+  select { width:100%; }
+  button { cursor:pointer; } button:hover { border-color:var(--accent); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+  .check { display:flex; gap:8px; align-items:center; margin-top:14px; color:var(--text); font-size:13px; }
+  .check input { accent-color:var(--accent); }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:18px 0 0; padding-top:14px; border-top:1px solid var(--line); font-size:13px; font-variant-numeric:tabular-nums; }
+  dt { color:var(--dim); } dd { margin:0; text-align:right; }
+  .hint { color:var(--dim); font-size:12px; margin-top:4px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .tabs { display:flex; margin-top:14px; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .tabs button { flex:1; border:0; border-radius:0; background:transparent; color:var(--dim); }
+  .tabs button.on { background:#34383c; color:var(--text); }
+  .picked { margin-top:14px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px; }
+  input[type=text] { font:inherit; color:var(--text); background:#2a2d30; border:1px solid var(--line); border-radius:5px; padding:7px 10px; }
+  #matches { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin-top:6px; }
+  #matches button { padding:0; overflow:hidden; line-height:0; }
+  #matches img { width:100%; aspect-ratio:1; object-fit:cover; display:block; }
+  .val { float:right; color:var(--text); font-variant-numeric:tabular-nums; }
+  @media (max-width: 700px) { body { flex-direction:column; } aside { flex:0 0 auto; border-left:0; border-top:1px solid var(--line); } #stage { min-height:60vh; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div id="busy">Growing…</div>
+  <div id="hud"></div>
+  <div id="err"></div>
+</div>
+<aside>
+  <h1>NCA materials</h1>
+  <p class="sub">Each material is a tiny file of rules. Your GPU grows the texture from it; no image is stored.</p>
+  <p class="sub" id="howto"></p>
+
+  <div class="tabs">
+    <button id="tab_flat" class="on">Flat</button>
+    <button id="tab_scene">3D scene</button>
+  </div>
+
+  <div id="pickbox" hidden>
+    <div class="picked" id="picked"></div>
+  </div>
+
+  <div id="matbox">
+    <label for="model">Material</label>
+    <select id="model" autocomplete="off"></select>
+
+    <label for="quality">Quality</label>
+    <select id="quality" autocomplete="off"></select>
+    <div class="hint">Same pattern, finer detail. Each step doubles the resolution.</div>
+
+    <label for="area">Area</label>
+    <select id="area" autocomplete="off">
+      <option value="32">Small (half the photo's width)</option>
+      <option value="64" selected>Medium (as wide as the photo)</option>
+      <option value="128">Large (2 photos wide)</option>
+      <option value="256">Very large (4 photos wide)</option>
+      <option value="0">Endless (grows as you move)</option>
+    </select>
+    <div class="hint">More area means more unique surface, not more detail. Every part is new: the photo is never repeated.</div>
+
+    <div id="oftenbox" hidden>
+      <label for="often">One-off features <span class="val" id="v_often"></span></label>
+      <input id="often" type="range" min="0" max="2" step="0.1">
+      <div class="hint">How often the things the photo has only one or two of turn up (a knot, a long crack). Where they go changes with the variation.</div>
+    </div>
+  </div>
+
+  <div id="objbox" hidden>
+    <label for="tile"><span id="l_tile">Size of one tile</span> <span class="val" id="v_tile"></span></label>
+    <input id="tile" type="range" min="0.25" max="12" step="0.05">
+    <label for="metal">Metal <span class="val" id="v_metal"></span></label>
+    <input id="metal" type="range" min="0" max="1" step="0.01">
+    <label for="gloss">Smoothness <span class="val" id="v_gloss"></span></label>
+    <input id="gloss" type="range" min="-1" max="1" step="0.01">
+    <div class="hint">In the middle, the material's own roughness map is used as it is.</div>
+    <label for="relief">Relief strength <span class="val" id="v_relief"></span></label>
+    <input id="relief" type="range" min="0" max="2" step="0.01">
+  </div>
+
+  <div id="showbox">
+    <label for="show">View</label>
+    <select id="show" autocomplete="off">
+      <option value="0">Colour only (unlit)</option>
+      <option value="1">Lit (colour + normal + roughness)</option>
+      <option value="4">Lit, without the normal map</option>
+      <option value="2">Normal map</option>
+      <option value="3">Roughness map</option>
+    </select>
+  </div>
+  <div id="lightbox">
+    <label for="light">Light direction</label>
+    <input id="light" type="range" min="0" max="360" value="130">
+    <label for="sunh">Light height</label>
+    <input id="sunh" type="range" min="8" max="85" value="38">
+  </div>
+
+  <div class="row">
+    <button id="vary">New variation</button>
+    <button id="save">Download PNG</button>
+    <button id="reset1" hidden>Reset object</button>
+    <button id="resetall" hidden>Reset scene</button>
+  </div>
+  <label class="check"><input type="checkbox" id="edges"> Show where it repeats</label>
+
+  <div id="uploadbox" style="display:none">
+    <label for="file">Make a material from your own image</label>
+    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" style="width:100%; font-size:12px">
+    <label class="check" style="margin-top:8px" title="Pebbles, cobbles, river stones: each one is given an outline of its own, so they do not run together."><input type="checkbox" id="things"> It is made of separate stones or pieces</label>
+    <div class="row" style="margin-top:8px"><button id="upload">Create material</button></div>
+    <label for="words">Or describe one</label>
+    <div class="row" style="margin-top:0"><input type="text" id="words" placeholder="old mossy brick wall" style="flex:1; min-width:0"><button id="find">Find</button></div>
+    <div id="matches"></div>
+    <div class="hint" id="upstatus">Works on surfaces such as ground, walls, bark, fabric or metal. Best from a photo taken square on, in shade or under cloud: hard sun and a slanted view end up in the material. Training runs on this computer and takes about 40 minutes. Lighting maps are estimated from the photo.</div>
+  </div>
+
+  <dl>
+    <dt>Material file</dt><dd id="s_bytes"></dd>
+    <dt>Texture</dt><dd id="s_out"></dd>
+    <dt>Same texture, raw</dt><dd id="s_raw"></dd>
+    <dt>Smaller by</dt><dd id="s_ratio"></dd>
+    <dt>Time to grow</dt><dd id="s_time"></dd>
+    <dt>Variation</dt><dd id="s_seed"></dd>
+  </dl>
+  <p class="hint" id="credit" hidden>Scene models: Poly Haven (CC0), by Rob Tuytel, Rico Cilliers, Jenelle van Heerden, Amal Kumar and Serhii Khromov.</p>
+</aside>
+<script>
+const MODELS = /*MODELS*/{};
+const MESHES = /*MESHES*/{};   // the scene's models (scripts/build_meshes.py)
+const MAX_SIZE = 2048;
+
+// ---------- the decoder (web/nca.js, put here when the page is built: parsing, shaders, growing) ----------
+/*NCA_CORE*/
+const $ = id => document.getElementById(id);
+const canvas = $("view");
+function fail(msg) { $("err").textContent = msg; throw new Error(msg); }
+const NCA = createNCA(canvas, { attributes: { antialias: true }, onError: msg => { $("err").textContent = msg; } });
+const { gl, load, program, freeGrid, grow, macroPiece, piece, f, U, progBake, aniso, quad, mapsRule, freeTex, PIECE } = NCA;
+
+// ---------- the page's own shaders ----------
+const SHOW = `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D img, maps; uniform vec2 center, span; uniform float edges, mode; uniform vec3 light; out vec4 o;
+void main(){
+  vec2 q = center + (vec2(uv.x, 1. - uv.y) - .5) * span;
+  vec3 a = texture(img, q).rgb; vec4 m = texture(maps, q);
+  if (mode < .5) o = vec4(a, 1.);
+  else if (mode < 1.5) {                       // lit: one slanted light, matte plus a roughness-dependent shine
+    vec3 n = normalize(m.rgb * 2. - 1.), l = normalize(light), h = normalize(l + vec3(0., 0., 1.));
+    float shine = pow(max(dot(n, h), 0.), 2. + 60. * (1. - m.a)) * (1. - m.a) * .5;
+    o = vec4(a * (.25 + 1.1 * max(dot(n, l), 0.)) + shine, 1.);
+  } else if (mode < 2.5) o = vec4(m.rgb, 1.);
+  else if (mode < 3.5) o = vec4(vec3(m.a), 1.);
+  else {                                       // lit as if the surface were flat: what the normal map adds, by comparison
+    vec3 l = normalize(light), h = normalize(l + vec3(0., 0., 1.));
+    o = vec4(a * (.25 + 1.1 * l.z) + pow(h.z, 2. + 60. * (1. - m.a)) * (1. - m.a) * .5, 1.);
+  }
+  vec2 e = abs(fract(q + .5) - .5) / fwidth(q);
+  o.rgb = mix(o.rgb, vec3(1., .85, .2), edges * (1. - smoothstep(.6, 1.6, min(e.x, e.y))));
+}`;
+// ---------- the 3D scene's shaders ----------
+// Real models (see scripts/build_meshes.py), each covered with a grown material. The texture is laid on
+// from three directions and blended by which way the surface faces, so no model needs unwrapping and
+// any material fits any object.
+const SKYLIB = `
+vec3 skyCol(vec3 d) { return mix(vec3(.58, .68, .82), vec3(.10, .22, .55), pow(max(d.y, 0.), .6)); }
+vec3 tone(vec3 c) { c = mix(c, .75 + .25 * tanh((c - .75) * 4.), step(.75, c)); return pow(max(c, 0.), vec3(1. / 2.2)); }`;
+const MESH_VS = `#version 300 es
+layout(location=0) in vec3 pos; layout(location=1) in vec3 nrm; layout(location=2) in float sky;
+uniform mat4 model, viewProj; out vec3 wp, op, on; out float seen;
+void main() { vec4 w = model * vec4(pos, 1.); wp = w.xyz; op = pos; on = nrm; seen = sky; gl_Position = viewProj * w; }`;
+const MESH_FS = `#version 300 es
+precision highp float; precision highp sampler2DShadow; precision highp sampler2DArray;
+in vec3 wp, op, on; in float seen;
+uniform sampler2D img, maps; uniform sampler2DShadow shade; uniform mat4 lightVP; uniform mat3 turn;
+// An endless ground: windows of one endless surface, each twice as wide as the one before and half as fine,
+// all centred on the middle of the scene (layer 0: four photos wide at full quality), and last the variation
+// map alone, out to the haze. nest = (on, finest layer grown so far, number of layers).
+uniform sampler2DArray nimg, nmaps; uniform vec3 nest;
+uniform vec3 eye, sun; uniform vec4 blobs[6]; uniform vec3 spins[6]; uniform mat3 grain;
+uniform float tile, mode, edges, hasMaps, metal, gloss, relief, glow, ground; out vec4 o;
+// A box (the wall): (left, right, back, front) of it in the model's own metres, and its top in .x of boxTop; all
+// zero for any other shape. On a box the texture is not laid on each face by itself but runs on round the four
+// corners and over the top edge, as if the box were wrapped in it: courses and bricks carry on round a corner
+// instead of being cut off on both sides of it. One corner, at the back, is where the wrapping's two ends meet.
+uniform vec4 box; uniform float boxTop;
+const float PI = 3.14159265;
+${SKYLIB}
+float shadowAt(vec3 p, vec3 g) {
+  vec4 s = lightVP * vec4(p + g * .025, 1.); vec3 c = s.xyz / s.w * .5 + .5;
+  if (c.x < 0. || c.x > 1. || c.y < 0. || c.y > 1. || c.z > 1.) return 1.;
+  float a = 0.;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) a += texture(shade, vec3(c.xy + vec2(i, j) * (1.3 / 2048.), c.z - .0008));
+  return a / 9.;
+}
+float nestWide(float j) { return j < nest.z - 1.5 ? 4. * exp2(j) : 16. * exp2(nest.z - 2.); }   // photo widths across layer j
+vec4 nestAt(sampler2DArray t, vec2 s, vec2 dx, vec2 dy, float j) { float w = nestWide(j); return textureGrad(t, vec3(s / w + .5, j), dx / w, dy / w); }
+float seamAt(vec2 u) {                          // a line where the texture starts to repeat, faded out where it would be too fine to see
+  vec2 f = fwidth(u), e = abs(fract(u + .5) - .5) / f;
+  return (1. - smoothstep(.6, 1.6, min(e.x, e.y))) * (1. - smoothstep(.08, .25, max(f.x, f.y)));
+}
+void main() {
+  vec3 n0 = normalize(on) * (gl_FrontFacing ? 1. : -1.), n = grain * n0, p = grain * op / tile;   // grain: which way is up for the texture
+  vec3 w = pow(abs(n), vec3(8.)); w /= w.x + w.y + w.z;
+  vec2 ux = vec2(p.z, -p.y), uy = vec2(p.x, -p.z), uz = vec2(p.x, -p.y);
+  vec3 way = vec3(1.);                            // which way the image runs on each of the three: -1 where the wrapping turns it round
+  if (box.y > box.x) {
+    vec4 b = box / tile; float deep = b.w - b.z, wide = b.y - b.x;                 // starting at the back left corner, so the join is there
+    if (n.x > 0.) { ux.x = deep + wide + (b.w - p.z); way.x = -1.; }               // the right end, on from the front
+    else ux.x = p.z - b.z;                                                         // the left end, from the back corner forward
+    if (n.z < 0.) { uz.x = 2. * deep + wide + (b.y - p.x); way.z = -1.; }          // the back, on from the right end
+    else uz.x = deep + (p.x - b.x);                                                // the front, on from the left end
+    uy = vec2(deep + (p.x - b.x), -(boxTop / tile + (b.w - p.z))); way.y = -1.;    // the top, on from the front
+  }
+  vec4 mx, my, mz; vec3 ax, ay, az;
+  if (nest.x > .5) {                              // the ground: pick the window this point is in, and fade into the next near its edge
+    float d = max(abs(uy.x), abs(uy.y)) * .5, last = nest.z - 1.;
+    float j = clamp(ceil(log2(max(d, 1e-4))), nest.y, last), jn = min(j + 1., last), t = smoothstep(.8, .97, d / exp2(j));
+    vec2 dx = dFdx(uy), dy = dFdy(uy);
+    my = mix(nestAt(nmaps, uy, dx, dy, j), nestAt(nmaps, uy, dx, dy, jn), t);
+    ay = mix(nestAt(nimg, uy, dx, dy, j).rgb, nestAt(nimg, uy, dx, dy, jn).rgb, t);
+    mx = my; mz = my; ax = ay; az = ay;
+  } else {
+    mx = texture(maps, ux); my = texture(maps, uy); mz = texture(maps, uz);
+    ax = texture(img, ux).rgb; ay = texture(img, uy).rgb; az = texture(img, uz).rgb;
+  }
+  float bump = hasMaps * relief * step(mode, 3.5);
+  // each normal-map sample bent onto the real surface (green = up in the image, which is up on a wall)
+  vec3 tx = vec3((mx.xy * 2. - 1.) * bump, mix(1., mx.z * 2. - 1., hasMaps));
+  vec3 ty = vec3((my.xy * 2. - 1.) * bump, mix(1., my.z * 2. - 1., hasMaps));
+  vec3 tz = vec3((mz.xy * 2. - 1.) * bump, mix(1., mz.z * 2. - 1., hasMaps));
+  vec3 nn = normalize(w.x * vec3(abs(tx.z) * n.x, tx.y + n.y, way.x * tx.x + n.z) + w.y * vec3(ty.x + n.x, abs(ty.z) * n.y, way.y * ty.y + n.z)
+    + w.z * vec3(way.z * tz.x + n.x, tz.y + n.y, abs(tz.z) * n.z));
+  vec3 alb = w.x * ax + w.y * ay + w.z * az;
+  float rough = mix(.8, w.x * mx.a + w.y * my.a + w.z * mz.a, hasMaps);
+  rough = clamp(gloss < 0. ? mix(rough, 1., -gloss) : rough * (1. - .92 * gloss), .045, 1.);
+  vec3 N = normalize(turn * (transpose(grain) * nn)), G = normalize(turn * n0), v = normalize(eye - wp), c;
+  if (mode < .5) c = alb;
+  else if (mode > 1.5 && mode < 2.5) c = N * .5 + .5;
+  else if (mode > 2.5 && mode < 3.5) c = vec3(rough);
+  else {
+    float occ = seen, far = length(eye - wp);
+    if (ground > .5) for (int i = 0; i < 6; i++) {                                                  // darker ground under each object's footprint
+      vec2 d = wp.xz - blobs[i].xy, q = abs(vec2(spins[i].x * d.x - spins[i].y * d.y, spins[i].y * d.x + spins[i].x * d.y) / blobs[i].zw);
+      occ *= mix(.45, 1., smoothstep(.5, 1.3, pow(pow(q.x, spins[i].z) + pow(q.y, spins[i].z), 1. / spins[i].z)));
+    }
+    vec3 base = pow(alb, vec3(2.2)), F0 = mix(vec3(.04), base, metal), dif = base * (1. - metal), hv = normalize(sun + v);
+    float nl = max(dot(N, sun), 0.), nv = max(dot(N, v), .001), nh = max(dot(N, hv), 0.), vh = max(dot(v, hv), 0.);
+    float sh = nl > 0. && dot(G, sun) > 0. ? shadowAt(wp, G) : 0.;
+    float al = rough * rough, a2 = al * al, q = nh * nh * (a2 - 1.) + 1., D = a2 / (PI * q * q);
+    float k = (rough + 1.) * (rough + 1.) / 8., Gs = 1. / ((nl * (1. - k) + k) * (nv * (1. - k) + k));
+    vec3 F = F0 + (1. - F0) * pow(1. - vh, 5.);
+    c = (dif * (1. - F) / PI + min(D * Gs / 4., 30.) * F) * nl * sh * vec3(3.5, 3.3, 3.0);        // the sun
+    c += dif * mix(vec3(.09, .085, .08), vec3(.23, .27, .35), .5 + .5 * N.y) * occ;                 // the sky, and light off the ground
+    vec3 r = reflect(-v, N);                                                                       // what the surface mirrors: sky above, ground below
+    vec3 env = mix(vec3(.30, .27, .23), skyCol(vec3(r.x, abs(r.y), r.z)), smoothstep(-.04 - .6 * rough, .04 + .6 * rough, r.y));
+    c += env * (F0 + (max(vec3(1. - rough), F0) - F0) * pow(1. - nv, 5.)) * occ;
+    c = tone(mix(c, skyCol(vec3(v.x, 0., v.z)), 1. - exp(-far * far / 6400.)));                    // haze toward the horizon
+  }
+  c = mix(c, vec3(1., .85, .2), edges * (1. - nest.x) * (w.x * seamAt(ux) + w.y * seamAt(uy) + w.z * seamAt(uz)));
+  c += vec3(1., .8, .3) * glow * (.1 + .5 * pow(1. - max(dot(N, v), 0.), 2.));                     // a flash when the object is picked
+  o = vec4(c, 1.);
+}`;
+const DEPTH_FS = `#version 300 es
+precision highp float; void main() {}`;
+const ID_FS = `#version 300 es
+precision highp float; uniform float id; out vec4 o; void main() { o = vec4(id, 0., 0., 1.); }`;
+const SKY_FS = `#version 300 es
+precision highp float; in vec2 uv; uniform mat3 cam; uniform vec2 fov; uniform vec3 sun; out vec4 o;
+${SKYLIB}
+void main() {
+  vec3 d = normalize(cam * vec3((uv * 2. - 1.) * fov, 1.)); float s = max(dot(d, sun), 0.);
+  o = vec4(tone(skyCol(d) + vec3(1., .9, .7) * (pow(s, 800.) * 4. + pow(s, 12.) * .12)), 1.);
+}`;
+
+const progShow = program(SHOW), progSky = program(SKY_FS);
+const progMesh = program(MESH_FS, MESH_VS), progDepth = program(DEPTH_FS, MESH_VS), progId = program(ID_FS, MESH_VS);
+
+// ---------- materials and the textures grown from them ----------
+const parsed = {};
+const material = name => parsed[name] || (parsed[name] = load(MODELS[name]).compile());   // a material's rules and compiled shaders, made on first use
+
+// Everything that shows a material keeps its own settings: the flat view, and each object in the scene.
+// The same material at the same settings is grown once and shared; textures nothing shows are freed.
+const FIRST = Object.keys(MODELS)[0];
+const THINGS = [                                 // the scene: where each object stands and what it wears by default
+  { id: "ground", name: "Ground", mesh: "ground", at: [0, 0, 0], turn: 0, material: "Cracked mud", quality: 3, area: 0, tile: 2.5 },   // endless: never repeats; one photo is 2.5 m wide
+  { id: "trunk", name: "Fallen trunk", mesh: "dead_tree_trunk", at: [-1.7, 0, 1.3], turn: -0.6, material: "Bark", tile: 0.8, grain: [0, 1, 0, -1, 0, 0, 0, 0, 1] },   // grain: the bark runs along the trunk
+  { id: "boulder", name: "Boulder", mesh: "boulder_01", at: [-2.9, 0, -1.6], turn: 0.9, material: "Lichen rock", tile: 2 },
+  { id: "rock", name: "Rock", mesh: "rock_07", at: [3.1, 0, -0.9], turn: 2.2, material: "Mossy rock", tile: 1.5 },
+  { id: "barrier", name: "Road barrier", mesh: "concrete_road_barrier_02", at: [0.2, 0, -2.3], turn: 0.12, material: "Concrete wall", tile: 1.6 },
+  { id: "barrel", name: "Barrel", mesh: "barrel_03", at: [1.5, 0, 0.5], turn: 0.7, material: "Rust", tile: 1, metal: 0.35, gloss: 0.15 },
+  { id: "wall", name: "Wall", mesh: "wall", at: [0.4, 0, -4.6], turn: 0.1, material: "Brick", quality: 3, area: 256, tile: 4, box: true },   // four photos wide: the whole wall is one piece; box: wrapped in it
+];
+const UPRIGHT = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const defaults = t => ({ material: t.material in MODELS ? t.material : FIRST, quality: t.quality || 3, area: t.area ?? 64, seed: 1, often: 1,
+  tile: t.tile || 2, metal: t.metal || 0, gloss: t.gloss || 0, relief: 1 });
+const flat = { id: "flat", name: "Flat view", ...defaults({ material: FIRST }), show: null, fresh: true };
+const things = THINGS.map(t => ({ ...t, ...defaults(t), show: null }));
+const live = [flat];                             // the scene's objects join when the scene is first opened
+function choices(s) {                            // the quality settings this material offers at this area: [value, label]
+  const M = material(s.material).M, r = M.rules[1] && M.rules[1].scale !== 1 ? M.rules[1] : null, out = [];
+  if (r && r.levels) ["Draft", "Low", "Medium", "High", "Extra", "Ultra"].slice(0, r.levels + 2).forEach((name, i) => {
+    const size = (s.area || PIECE) << (i + 1);     // area 0 = endless: the size of one piece
+    if (size <= (s.area ? MAX_SIZE : s === flat ? 1024 : MAX_SIZE / (NEST / PIECE))) out.push([i + 1, `${name} — ${size} px${s.area ? "" : " per photo width"}${i >= r.levels ? " (beyond training)" : ""}`]);
+  });
+  else out.push([1, r ? `Fixed — ${s.area * r.scale} px` : `Layout only — ${s.area} px`]);
+  return out;
+}
+const wholeOnly = name => !!material(name).M.rules[0].joints;   // a pattern laid brick by brick does not fit into half a photo: 2.5 bricks cannot repeat
+function settle(s) { if (s.area === 32 && wholeOnly(s.material)) s.area = 64; const c = choices(s); if (!c.some(o => o[0] === s.quality)) s.quality = c[Math.min(2, c.length - 1)][0]; }
+
+// "?bench" in the address: grow without pausing to let the page breathe, and time every stage (the page freezes
+// while a texture grows; the numbers are then the GPU's own). Read them from window.benchLog.
+const BENCH = new URLSearchParams(location.search).has("bench"), BUDGET = BENCH ? Infinity : 12e6;
+window.benchLog = [];
+const cache = new Map();                         // settings -> the texture grown from them
+let queue = Promise.resolve(), waiting = 0;
+const oneOffs = name => { const r = material(name).M.rules[0]; return r.spots.length > 0 || !!r.paths; };   // has things the photo has only a few of
+const oftenOf = s => oneOffs(s.material) ? s.often : 1;      // how often they turn up, against what the file says (0 = never, 2 = twice as often)
+const keyOf = s => [s.material, s.quality, s.area, s.seed, oftenOf(s)].join("|");
+const wanted = key => live.some(s => keyOf(s) === key);
+function busy(text) { $("busy").style.display = waiting ? "block" : "none"; $("busy").textContent = text || "Growing…"; }
+function need(s) {                               // make sure the texture for these settings exists or is on its way
+  if (s === flat && s.area === 0) {              // endless: nothing to grow up front, pieces come as they are looked at
+    const size = PIECE << s.quality;
+    if (flat.show && !flat.fresh) zoom *= flat.show.size / size;
+    flat.show = { size, endless: true, img: null, maps: mapsRule(material(s.material).M) > 0, time: 0 };   // maps: only whether it has any
+    if (flat.fresh) { flat.fresh = false; resetView(); }
+    return;
+  }
+  if (s === flat && pieces.size) { pieces.forEach(freePiece); pieces.clear(); piecesFor = ""; }   // leaving the endless view: its pieces are no longer shown
+  const key = keyOf(s), e = cache.get(key);
+  if (e) { if (e.ready || e.nest && e.img) adopt(s, e); return; }
+  const entry = { key, material: s.material, quality: s.quality, area: s.area, seed: s.seed, often: oftenOf(s), ready: false, nest: s.area === 0 };
+  cache.set(key, entry); waiting++; busy();
+  const fail = err => { cache.delete(key); $("err").textContent = String(err); }, done = () => { waiting--; busy(); };
+  queue = queue.then(() => entry.nest ? growNest(entry, false) : growEntry(entry)).catch(fail).then(done);
+  if (entry.nest && entry.quality > 0) {         // its finer windows wait behind whatever else is asked for right now
+    waiting++;
+    Promise.resolve().then(() => { queue = queue.then(() => growNest(entry, true)).catch(fail).then(done); });
+  }
+}
+function adopt(s, e) {                           // the flat view keeps looking at the same spot when only the resolution changes
+  if (s === flat && flat.show && !flat.fresh) zoom *= flat.show.size / e.size;
+  s.show = e;
+  if (s === flat && flat.fresh) { flat.fresh = false; resetView(); }
+}
+const orphans = [];                              // half-grown endless grounds that were abandoned but may still be on screen
+function sweep() {
+  for (const e of [...orphans]) if (!live.some(s => s.show === e)) { freeTex(e.img); freeTex(e.maps); orphans.splice(orphans.indexOf(e), 1); }
+  for (const [k, e] of cache) if (e.ready && !live.some(s => s.show === e || keyOf(s) === k)) { freeTex(e.img); freeTex(e.maps); cache.delete(k); }
+}
+async function growEntry(e) {
+  const gone = () => { if (wanted(e.key)) return false; cache.delete(e.key); return true; };   // settings changed meanwhile
+  if (gone()) return;
+  const t = await grow(material(e.material), { quality: e.quality, area: e.area, seed: e.seed, often: e.often, cancelled: gone, budget: BUDGET, timed: BENCH,
+                                                onProgress: share => busy(`Growing… ${Math.round(100 * share)}%`) });
+  if (!t) return;
+  e.size = t.size; e.img = t.img; e.maps = t.maps;
+  e.time = t.seconds; e.ready = true;
+  if (BENCH) window.benchLog.push({ material: e.material, quality: e.quality, area: e.area, seed: e.seed, seconds: +e.time.toFixed(4), stages: t.stages });
+  live.filter(s => keyOf(s) === e.key).forEach(s => adopt(s, e));
+  sweep(); panel(); draw();
+}
+
+// ---------- the endless view's pieces (the decoder grows them: piece) ----------
+const KEEP = 64;                                 // pieces kept before the farthest are dropped
+const pieces = new Map();                        // "x,y" -> { img, maps }: baked colour, and normal + roughness if the view is lit
+let piecesFor = "", piecesBase = "", piecesLit = false, piecesGrown = 0, pieceTime = 0, pumping = false;
+const freePiece = t => { freeTex(t.img); freeTex(t.maps); };
+const endless = () => !scene && flat.area === 0 && !!flat.show;
+// piece (px, py) of the endless surface for these settings; null if `wanted` says it is no longer needed
+const growPiece = (s, px, py, wanted, lit, cells = PIECE, q = s.quality) => piece(material(s.material), px, py, { quality: q, seed: s.seed, often: oftenOf(s), maps: lit, cells,
+  budget: BUDGET, cancelled: () => !wanted(), onProgress: share => busy(`Growing new surface… ${Math.round(100 * share)}%`) });
+// The scene's endless ground (see MESH_FS): layer j is the window of 256 << j layout cells around the middle of
+// the scene, grown with j fewer refine steps, so every layer is the same number of pixels; the last layer is
+// the variation map alone, 16 << quality photos wide. Each window is put together from 4 x 4 pieces of the
+// endless surface, coarsest window first, so the ground is there at once and sharpens towards the middle.
+const NEST = 256;
+async function growNest(e, fine) {             // two jobs: the far ground and the coarsest window at once, the finer windows after the scene's objects
+  // settings changed meanwhile: stop; what is grown so far stays until nothing shows it any more
+  const gone = () => { if (e.dead) return true; if (wanted(e.key)) return false; e.dead = true; cache.delete(e.key); orphans.push(e); sweep(); return true; };
+  if (gone()) return;
+  const { M } = material(e.material), lay = M.rules[0], q = e.quality, W = NEST << q, P = W / 4, layers = q + 2, t0 = performance.now();
+  const lit = mapsRule(M) > 0, fbo = gl.createFramebuffer();
+  const make = () => {
+    const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.round(Math.log2(W)) + 1, gl.RGBA8, W, W, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return { tex };
+  };
+  const into = (t, layer, level = 0) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t.tex, level, layer); };
+  const fill = (t, layer, rgba) => { into(t, layer); gl.viewport(0, 0, W, W); gl.clearColor(...rgba); gl.clear(gl.COLOR_BUFFER_BIT); };
+  const mips = t => { gl.bindTexture(gl.TEXTURE_2D_ARRAY, t.tex); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); };
+  const show = first => { e.first = first; mips(e.img); if (e.maps) mips(e.maps); live.filter(s => keyOf(s) === e.key).forEach(s => adopt(s, e)); draw(); };
+  if (!e.img) {
+    Object.assign(e, { img: make(), maps: lit ? make() : null, size: W, layers, first: layers - 1, time: 0 });
+    // the far ground: the variation map's colours, flat, as rough as a typical surface until the real maps say otherwise
+    const far = 2 * P, macro = macroPiece(lay, -far / 2, -far / 2, far, e.seed);
+    into(e.img, layers - 1); gl.viewport(0, 0, W, W); gl.useProgram(progBake);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, macro.bufs[0].tex[0]);
+    gl.uniform1i(U(progBake, "s0"), 0); gl.uniform4fv(U(progBake, "add"), [0.5, 0.5, 0.5, 0]); gl.uniform4f(U(progBake, "rect"), 0, 0, 1, 1);
+    quad(); freeGrid(macro);
+    for (let j = 0; j < layers - 1; j++) fill(e.img, j, [0.5, 0.5, 0.5, 1]);
+    if (lit) for (let j = 0; j < layers; j++) fill(e.maps, j, [0.5, 0.5, 1, 0.8]);
+    show(layers - 1);
+  }
+  for (let j = fine ? q - 1 : q; j >= (fine ? 0 : q); j--) {   // coarsest window first
+    const steps = q - j, withMaps = lit && steps > 0;
+    for (let i = 0; i < 16; i++) {
+      const px = (i % 4) - 2, py = (i >> 2) - 2;
+      const t = await growPiece(e, px, py, () => wanted(e.key), withMaps, PIECE << j, steps);
+      if (!t) { gl.deleteFramebuffer(fbo); gone(); return; }
+      for (const [src, dst] of [[t.img, e.img], [t.maps, e.maps]]) if (src) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo); gl.bindTexture(gl.TEXTURE_2D_ARRAY, dst.tex);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, (px + 2) * P, (py + 2) * P, j, 0, 0, P, P);
+      }
+      freePiece(t);
+      busy(`Growing the ground… ${Math.round(100 * ((q - j) * 16 + i + 1) / (16 * (q + 1)))}%`);
+    }
+    show(j);
+    if (lit && steps === 1) {                      // the coarsest window with real maps: its average roughness for everything beyond it
+      const px = new Uint8Array(4); into(e.maps, j, Math.round(Math.log2(W))); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (let k = j + 1; k < layers; k++) fill(e.maps, k, [0.5, 0.5, 1, px[3] / 255]);
+      mips(e.maps);
+    }
+  }
+  gl.deleteFramebuffer(fbo);
+  e.time += (performance.now() - t0) / 1000;
+  if (fine || q === 0) e.ready = true;
+  sweep(); panel(); draw();
+}
+function piecesInView() {                        // [x, y] of every piece on screen, nearest the middle first
+  const sp = flat.show.size * zoom, hw = canvas.width / 2 / sp, hh = canvas.height / 2 / sp, out = [];
+  for (let y = Math.floor(center[1] - hh); y <= Math.floor(center[1] + hh); y++)
+    for (let x = Math.floor(center[0] - hw); x <= Math.floor(center[0] + hw); x++) out.push([x, y]);
+  return out.sort((a, b) => Math.hypot(a[0] + .5 - center[0], a[1] + .5 - center[1]) - Math.hypot(b[0] + .5 - center[0], b[1] + .5 - center[1]));
+}
+function drawEndless() {
+  const base = [flat.material, flat.quality, flat.seed, oftenOf(flat)].join("|");
+  if (base !== piecesBase) { piecesBase = base; piecesLit = false; }
+  if (viewMode() !== 0) piecesLit = true;         // a lit view needs each piece's maps too; once grown they are kept
+  const key = base + "|" + piecesLit;
+  if (key !== piecesFor) { pieces.forEach(freePiece); pieces.clear(); piecesFor = key; piecesGrown = 0; }
+  const cw = canvas.width, ch = canvas.height, sp = flat.show.size * zoom, p = progShow;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(0.08, 0.08, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(p); gl.uniform1i(U(p, "img"), 0); gl.uniform1i(U(p, "maps"), 1);
+  gl.uniform1f(U(p, "mode"), viewMode()); gl.uniform1f(U(p, "edges"), 0); gl.uniform2f(U(p, "center"), 0.5, 0.5); gl.uniform2f(U(p, "span"), 1, 1);
+  gl.uniform3fv(U(p, "light"), lightDir());
+  let missing = false;
+  for (const [x, y] of piecesInView()) {
+    const t = pieces.get(x + "," + y);
+    if (!t) { missing = true; continue; }
+    const left = Math.round(cw / 2 + (x - center[0]) * sp), right = Math.round(cw / 2 + (x + 1 - center[0]) * sp);
+    const top = Math.round(ch / 2 + (y - center[1]) * sp), bottom = Math.round(ch / 2 + (y + 1 - center[1]) * sp);
+    gl.viewport(left, ch - bottom, right - left, bottom - top);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.img.tex); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (t.maps || t.img).tex);
+    quad();
+  }
+  gl.viewport(0, 0, cw, ch);
+  $("hud").textContent = `${Math.round(zoom * 100)}%`; $("hud").hidden = false;
+  if (missing) pump();
+}
+function pump() {                                // grow the pieces in view that are missing, nearest the middle first
+  if (pumping) return;
+  pumping = true; waiting++; busy("Growing new surface…");
+  queue = queue.then(async () => {
+    for (;;) {
+      if (!endless()) break;
+      const next = piecesInView().find(([x, y]) => !pieces.has(x + "," + y)), key = piecesFor;
+      if (!next) break;
+      const inView = () => endless() && piecesFor === key && piecesInView().some(([x, y]) => x === next[0] && y === next[1]);
+      const t0 = performance.now(), tex = await growPiece(flat, next[0], next[1], inView, piecesLit);
+      if (!tex) { if (inView()) break; continue; }
+      if (piecesFor !== key) { freePiece(tex); continue; }
+      pieces.set(next[0] + "," + next[1], tex); piecesGrown++; pieceTime = (performance.now() - t0) / 1000;
+      if (pieces.size > KEEP) {                    // drop the piece farthest from where the view is now
+        let far = null, best = -1;
+        for (const k of pieces.keys()) { const [x, y] = k.split(",").map(Number), d = Math.hypot(x + .5 - center[0], y + .5 - center[1]); if (d > best) { best = d; far = k; } }
+        freePiece(pieces.get(far)); pieces.delete(far);
+      }
+      panel(); draw();
+    }
+  }).catch(err => { $("err").textContent = String(err); }).then(() => { pumping = false; waiting--; busy(); });
+}
+
+// ---------- the flat view ----------
+let center = [0.5, 0.5], zoom = 1;   // zoom = screen pixels per texture pixel
+let scene = false, picked = null;    // scene: show the 3D scene; picked: the scene object being edited (an index into things)
+const cur = () => scene ? (picked === null ? null : things[picked]) : flat;   // whose settings the panel edits
+const viewMode = () => scene || (flat.show && flat.show.maps) ? +$("show").value : 0;
+function lightDir() {
+  const a = +$("light").value * Math.PI / 180, e = +$("sunh").value * Math.PI / 180;
+  return [Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), Math.sin(e)];
+}
+function fit() {
+  const r = canvas.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(r.width * d)); canvas.height = Math.max(1, Math.round(r.height * d));
+  if (!moved) resetView();
+  draw();
+}
+function draw() {
+  if (scene) return drawScene();
+  if (endless()) return drawEndless();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+  const e = flat.show;
+  if (!e || !e.img) { gl.clearColor(0.08, 0.08, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }   // nothing grown yet
+  const p = progShow;
+  gl.useProgram(p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.img.tex);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (e.maps || e.img).tex);
+  gl.uniform1i(U(p, "img"), 0); gl.uniform1i(U(p, "maps"), 1);
+  gl.uniform1f(U(p, "mode"), viewMode()); gl.uniform1f(U(p, "edges"), $("edges").checked ? 1 : 0);
+  gl.uniform2f(U(p, "center"), center[0], center[1]);
+  gl.uniform2f(U(p, "span"), canvas.width / (e.size * zoom), canvas.height / (e.size * zoom));
+  gl.uniform3fv(U(p, "light"), lightDir());
+  quad();
+  $("hud").textContent = `${Math.round(zoom * 100)}%`; $("hud").hidden = false;
+}
+let moved = false;                    // until someone pans or zooms, keep one whole tile in view
+function resetView() {
+  moved = false; center = [0.5, 0.5];
+  zoom = flat.show ? Math.min(canvas.width, canvas.height) / flat.show.size : 1;
+}
+
+// ---------- the 3D scene ----------
+const LOOK = [0, 0.55, -0.5], HOME = { yaw: 0.45, pitch: 0.3, dist: 9, look: LOOK }, cam = { ...HOME }, SHADOW = 2048;
+let meshes = null, shadowMap = null, pickBuf = null, grey = null, greyStack = null, lastVP = null, glowAt = -1e9;
+const sub = (a, b) => a.map((x, i) => x - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// 4x4 matrices as 16 numbers, column by column
+const persp = (fovy, asp, n, f) => { const t = 1 / Math.tan(fovy / 2); return [t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]; };
+const ortho = (r, t, n, f) => [1 / r, 0, 0, 0, 0, 1 / t, 0, 0, 0, 0, -2 / (f - n), 0, 0, 0, -(f + n) / (f - n), 1];
+function lookAt(eye, at, up) {
+  const z = unit(sub(eye, at)), x = unit(cross(up, z)), y = cross(z, x);
+  return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
+}
+function mul(a, b) {
+  const o = new Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return o;
+}
+function makeMesh(data, idx) {                  // vertices as 7 numbers each: position, normal, share of sky seen
+  const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  [[0, 3, 0], [1, 3, 12], [2, 1, 24]].forEach(([loc, n, off]) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 28, off); });
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return { vao, count: idx.length };
+}
+function unpackMesh(m) {                        // see scripts/build_meshes.py for the packing
+  const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
+  const pos = new Uint16Array(bytes(m.pos)), nrm = new Int8Array(bytes(m.nrm)), sky = new Uint8Array(bytes(m.sky)), n = sky.length;
+  const data = new Float32Array(n * 7);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) { data[i * 7 + k] = m.min[k] + pos[i * 3 + k] / 65535 * m.size[k]; data[i * 7 + 3 + k] = nrm[i * 3 + k] / 127; }
+    data[i * 7 + 6] = sky[i] / 255;
+  }
+  return { ...makeMesh(data, new Uint16Array(bytes(m.idx))), size: m.size, min: m.min };
+}
+function startScene() {                         // on first opening the scene: models, the shadow map, and the objects' textures
+  meshes = { ground: { ...makeMesh(new Float32Array([-300, 0, -300, 0, 1, 0, 1, 300, 0, -300, 0, 1, 0, 1, 300, 0, 300, 0, 1, 0, 1, -300, 0, 300, 0, 1, 0, 1]), new Uint16Array([0, 2, 1, 0, 3, 2])), size: [0, 0, 0] } };
+  for (const [id, m] of Object.entries(MESHES)) meshes[id] = unpackMesh(m);
+  for (const t of things) {
+    const c = Math.cos(t.turn), s = Math.sin(t.turn);
+    t.model = [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, t.at[0], t.at[1], t.at[2], 1]; t.rot = [c, 0, -s, 0, 1, 0, s, 0, c];
+  }
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW, SHADOW, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE);
+  shadowMap = { tex, fbo };
+  grey = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, grey);   // worn by an object until its texture is ready
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
+  greyStack = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, greyStack);   // stands in where no endless ground is shown
+  gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
+  live.push(...things);
+  things.forEach(t => { settle(t); need(t); });
+}
+function drawThings(p, each, objectsOnly) {
+  things.forEach((t, i) => {
+    if (objectsOnly && t.mesh === "ground") return;
+    gl.uniformMatrix4fv(U(p, "model"), false, t.model);
+    if (each) each(t, i);
+    gl.bindVertexArray(meshes[t.mesh].vao); gl.drawElements(gl.TRIANGLES, meshes[t.mesh].count, gl.UNSIGNED_SHORT, 0);
+  });
+  gl.bindVertexArray(null);
+}
+function drawScene() {
+  if (!meshes) return;
+  const w = canvas.width, h = canvas.height, L = lightDir(), sun = [L[0], L[2], L[1]], cp = Math.cos(cam.pitch);
+  const eye = [cam.look[0] + cam.dist * cp * Math.sin(cam.yaw), Math.max(0.12, cam.look[1] + cam.dist * Math.sin(cam.pitch)), cam.look[2] + cam.dist * cp * Math.cos(cam.yaw)];
+  const view = lookAt(eye, cam.look, [0, 1, 0]), tan = Math.tan(0.35), vp = mul(persp(0.7, w / h, 0.1, 700), view);
+  const lightVP = mul(ortho(8.5, 8.5, 16, 44), lookAt(LOOK.map((x, i) => x + sun[i] * 30), LOOK, [0, 1, 0]));
+  lastVP = vp;
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+  // what the sun can see: the objects' depth from the sun's side
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMap.fbo); gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 4);
+  gl.useProgram(progDepth); gl.uniformMatrix4fv(U(progDepth, "viewProj"), false, lightVP);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+  drawThings(progDepth, null, true);            // the ground casts no shadow
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+  // the picture: sky first, then every object with its material
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(progSky);
+  gl.uniformMatrix3fv(U(progSky, "cam"), false, [view[0], view[4], view[8], view[1], view[5], view[9], -view[2], -view[6], -view[10]]);
+  gl.uniform2f(U(progSky, "fov"), tan * w / h, tan); gl.uniform3fv(U(progSky, "sun"), sun);
+  quad();
+  gl.enable(gl.DEPTH_TEST);
+  const p = progMesh, glow = Math.max(0, 1 - (performance.now() - glowAt) / 700), blobs = [], spins = [];
+  things.forEach(t => {                         // each object's footprint: a circle, or a rounded box when it is long and thin
+    if (t.mesh === "ground" || blobs.length >= 24) return;
+    const [sx, , sz] = meshes[t.mesh].size, long = Math.max(sx, sz) > 2.5 * Math.min(sx, sz);
+    blobs.push(t.at[0], t.at[2], ...(long ? [0.6 * sx, 0.6 * sz] : [0.6 * Math.max(sx, sz), 0.6 * Math.max(sx, sz)]));
+    spins.push(Math.cos(t.turn), Math.sin(t.turn), long ? 6 : 2);
+  });
+  while (blobs.length < 24) { blobs.push(1e6, 1e6, 1, 1); spins.push(1, 0, 2); }
+  gl.useProgram(p);
+  gl.uniformMatrix4fv(U(p, "viewProj"), false, vp); gl.uniformMatrix4fv(U(p, "lightVP"), false, lightVP);
+  gl.uniform3fv(U(p, "eye"), eye); gl.uniform3fv(U(p, "sun"), sun); gl.uniform4fv(U(p, "blobs"), blobs); gl.uniform3fv(U(p, "spins"), spins);
+  gl.uniform1f(U(p, "mode"), viewMode()); gl.uniform1f(U(p, "edges"), $("edges").checked ? 1 : 0);
+  gl.uniform1i(U(p, "img"), 0); gl.uniform1i(U(p, "maps"), 1); gl.uniform1i(U(p, "shade"), 2); gl.uniform1i(U(p, "nimg"), 5); gl.uniform1i(U(p, "nmaps"), 6);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, shadowMap.tex);
+  drawThings(p, (t, i) => {
+    const e = t.show, nest = !!(e && e.nest);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e && !nest ? e.img.tex : grey);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e && e.maps && !nest ? e.maps.tex : grey);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D_ARRAY, nest ? e.img.tex : greyStack);
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D_ARRAY, nest ? (e.maps || e.img).tex : greyStack);
+    gl.uniform3f(U(p, "nest"), nest ? 1 : 0, nest ? e.first : 0, nest ? e.layers : 1);
+    gl.uniformMatrix3fv(U(p, "turn"), false, t.rot); gl.uniformMatrix3fv(U(p, "grain"), false, t.grain || UPRIGHT);
+    gl.uniform1f(U(p, "tile"), t.tile); gl.uniform1f(U(p, "metal"), t.metal); gl.uniform1f(U(p, "gloss"), t.gloss);
+    const mb = meshes[t.mesh], wrapped = t.box && mb.min;                           // a box: the texture runs on round its corners
+    gl.uniform4f(U(p, "box"), ...(wrapped ? [mb.min[0], mb.min[0] + mb.size[0], mb.min[2], mb.min[2] + mb.size[2]] : [0, 0, 0, 0]));
+    gl.uniform1f(U(p, "boxTop"), wrapped ? mb.min[1] + mb.size[1] : 0);
+    gl.uniform1f(U(p, "relief"), t.relief); gl.uniform1f(U(p, "hasMaps"), e && e.maps ? 1 : 0);
+    gl.uniform1f(U(p, "glow"), i === picked ? glow : 0); gl.uniform1f(U(p, "ground"), t.mesh === "ground" ? 1 : 0);
+  });
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.disable(gl.DEPTH_TEST);
+  const t = cur();
+  $("hud").textContent = t ? `${t.name}: ${t.material}` : ""; $("hud").hidden = !t;
+  if (glow > 0) requestAnimationFrame(draw);
+}
+function pick(cx, cy) {                         // which object is under this point of the page: its index, or null
+  if (!lastVP) return null;
+  const r = canvas.getBoundingClientRect(), d = canvas.width / r.width;
+  const x = Math.floor((cx - r.left) * d), y = canvas.height - 1 - Math.floor((cy - r.top) * d);
+  if (!pickBuf || pickBuf.w !== canvas.width || pickBuf.h !== canvas.height) {
+    if (pickBuf) { gl.deleteTexture(pickBuf.tex); gl.deleteRenderbuffer(pickBuf.depth); gl.deleteFramebuffer(pickBuf.fbo); }
+    pickBuf = { w: canvas.width, h: canvas.height, tex: gl.createTexture(), depth: gl.createRenderbuffer(), fbo: gl.createFramebuffer() };
+    gl.bindTexture(gl.TEXTURE_2D, pickBuf.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, pickBuf.w, pickBuf.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, pickBuf.depth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, pickBuf.w, pickBuf.h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, pickBuf.fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pickBuf.tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, pickBuf.depth);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, pickBuf.fbo); gl.viewport(0, 0, pickBuf.w, pickBuf.h);
+  gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(progId); gl.uniformMatrix4fv(U(progId, "viewProj"), false, lastVP);
+  drawThings(progId, (t, i) => gl.uniform1f(U(progId, "id"), (i + 1) / 255));
+  const px = new Uint8Array(4); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.disable(gl.DEPTH_TEST);
+  return px[0] ? px[0] - 1 : null;
+}
+let flight = 0;
+function flyTo(goal) {                          // glide the camera to a new place over a moment
+  const from = { ...cam }, t0 = performance.now();
+  from.yaw = goal.yaw + Math.atan2(Math.sin(from.yaw - goal.yaw), Math.cos(from.yaw - goal.yaw));   // the short way round
+  cancelAnimationFrame(flight);
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / 450), e = k * k * (3 - 2 * k), mix = (a, b) => a + (b - a) * e;
+    Object.assign(cam, { yaw: mix(from.yaw, goal.yaw), pitch: mix(from.pitch, goal.pitch), dist: mix(from.dist, goal.dist), look: from.look.map((x, i) => mix(x, goal.look[i])) });
+    draw();
+    if (k < 1) flight = requestAnimationFrame(step);
+  };
+  step();
+}
+function visit(i) {                             // move in on one object, or back out to the whole scene
+  const t = i === null ? null : things[i];
+  if (!t || t.mesh === "ground") return flyTo(HOME);
+  const size = meshes[t.mesh].size, [, mid, far] = [...size].sort((a, b) => a - b);   // a long thin object: close enough to see its surface
+  flyTo({ yaw: cam.yaw, pitch: Math.max(cam.pitch, 0.22), dist: Math.max(1.8, 2.7 * Math.sqrt(far * mid)), look: [t.at[0], size[1] * 0.5, t.at[2]] });
+}
+function choose(i) { picked = i; glowAt = i === null ? -1e9 : performance.now(); panel(); draw(); }
+
+// ---------- mouse and touch ----------
+let tap = null;                       // where a press began, while it could still be a click rather than a drag
+const pts = new Map();
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); canvas.classList.add("drag");
+  tap = pts.size === 1 ? [e.clientX, e.clientY] : null;
+});
+canvas.addEventListener("pointermove", e => {
+  if (!pts.has(e.pointerId)) return;
+  const old = pts.get(e.pointerId), d = canvas.width / canvas.getBoundingClientRect().width;
+  if (tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 5) return;
+  tap = null;
+  if (pts.size === 1 && scene) {       // orbit around the objects
+    cam.yaw -= (e.clientX - old[0]) * 0.006;
+    cam.pitch = Math.min(1.45, Math.max(-0.05, cam.pitch + (e.clientY - old[1]) * 0.006));
+  } else if (pts.size === 1 && flat.show) {
+    center[0] -= (e.clientX - old[0]) * d / (flat.show.size * zoom); center[1] -= (e.clientY - old[1]) * d / (flat.show.size * zoom);
+  } else if (pts.size === 2) {
+    const other = [...pts.entries()].find(([id]) => id !== e.pointerId)[1];
+    const before = Math.hypot(old[0] - other[0], old[1] - other[1]), after = Math.hypot(e.clientX - other[0], e.clientY - other[1]);
+    if (before > 0) zoomAt(after / before, (e.clientX + other[0]) / 2, (e.clientY + other[1]) / 2);
+  }
+  pts.set(e.pointerId, [e.clientX, e.clientY]); moved = true; draw();
+});
+canvas.addEventListener("pointerup", e => {
+  if (tap && scene && pts.has(e.pointerId)) choose(pick(e.clientX, e.clientY));
+  tap = null; pts.delete(e.pointerId); if (!pts.size) canvas.classList.remove("drag");
+});
+canvas.addEventListener("pointercancel", e => { tap = null; pts.delete(e.pointerId); if (!pts.size) canvas.classList.remove("drag"); });
+function zoomAt(factor, cx, cy) {
+  if (scene) { cam.dist = Math.min(40, Math.max(1.2, cam.dist / factor)); return; }
+  if (!flat.show) return;
+  const r = canvas.getBoundingClientRect(), d = canvas.width / r.width, size = flat.show.size;
+  const px = (cx - r.left) * d - canvas.width / 2, py = (cy - r.top) * d - canvas.height / 2;
+  const z = Math.min(16, Math.max(flat.show.endless ? Math.max(canvas.width, canvas.height) / (6 * size) : 0.05, zoom * factor));   // endless: at most about six pieces across
+  center[0] += px / size * (1 / zoom - 1 / z); center[1] += py / size * (1 / zoom - 1 / z);
+  zoom = z;
+}
+canvas.addEventListener("wheel", e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); moved = true; draw(); }, { passive: false });
+canvas.addEventListener("dblclick", e => { if (scene) visit(pick(e.clientX, e.clientY)); else { resetView(); draw(); } });
+new ResizeObserver(fit).observe(canvas);
+
+// ---------- settings ----------
+const sel = $("model");
+Object.keys(MODELS).forEach(k => sel.add(new Option(k, k)));
+function panel() {                    // show the settings of whatever is being edited: the flat view or the picked object
+  const s = cur() && cur().material in MODELS ? cur() : null, e = s && s.show, m = viewMode();
+  $("pickbox").hidden = !scene;
+  $("picked").textContent = !scene ? "" : s ? `Editing: ${s.name}` : "Click an object to change its material.";
+  $("matbox").hidden = $("vary").hidden = !s;
+  const forever = !!(e && (e.endless || e.nest));
+  document.querySelector("dl").style.display = s ? "" : "none";
+  $("save").style.display = s && !forever ? "" : "none";
+  $("edges").parentNode.style.display = forever ? "none" : "";
+  $("area").querySelector('[value="0"]').hidden = $("area").querySelector('[value="0"]').disabled = scene && !(s && s.mesh === "ground");   // objects in the scene have a size; its ground need not
+  $("area").querySelector('[value="0"]').textContent = scene ? "Endless (never repeats, out to the horizon)" : "Endless (grows as you move)";
+  $("objbox").hidden = $("reset1").hidden = !(scene && s);
+  $("resetall").hidden = $("credit").hidden = !scene;
+  $("showbox").hidden = !scene && !(flat.show && flat.show.maps);
+  $("lightbox").hidden = m !== 1 && m !== 4;
+  $("howto").textContent = scene ? "Click an object to change what it is made of. Double-click it to move in close, or the ground to step back. Drag to look around, scroll to zoom."
+    : s && s.area === 0 ? "Drag in any direction for as long as you like: new surface is grown as it comes into view, and no part of it is ever repeated."
+    : "Drag to move around, scroll to zoom. It repeats seamlessly in every direction.";
+  if (s) {
+    sel.value = s.material;
+    const q = $("quality"); q.innerHTML = "";
+    choices(s).forEach(([v, text]) => q.add(new Option(text, v)));
+    q.value = s.quality; q.disabled = q.options.length < 2;
+    $("area").querySelector('[value="32"]').hidden = $("area").querySelector('[value="32"]').disabled = wholeOnly(s.material);
+    $("area").value = s.area;
+    $("oftenbox").hidden = !oneOffs(s.material);
+    $("often").value = s.often;
+    $("v_often").textContent = s.often === 0 ? "none" : s.often === 1 ? "as in the file" : `${s.often.toFixed(1)} × as many`;
+    $("tile").value = s.tile; $("metal").value = s.metal; $("gloss").value = s.gloss; $("relief").value = s.relief;
+    $("v_tile").textContent = `${(+s.tile).toFixed(2)} m`; $("l_tile").textContent = s.area ? "Size of one tile" : "Width of one photo"; $("v_metal").textContent = `${Math.round(s.metal * 100)}%`;
+    $("v_gloss").textContent = s.gloss > 0 ? `smoother +${Math.round(s.gloss * 100)}%` : s.gloss < 0 ? `rougher ${Math.round(s.gloss * 100)}%` : "as measured";
+    $("v_relief").textContent = `${Math.round(s.relief * 100)}%`;
+  }
+  const raw = e ? e.size * e.size * 3 : 0, bytes = s ? material(s.material).M.bytes : 0;
+  $("s_bytes").textContent = s ? bytes.toLocaleString() + " bytes" : "";
+  $("s_out").textContent = !e ? "" : e.nest ? `endless: ${e.layers} windows of ${e.size} px, each twice as wide as the last`
+    : forever ? `endless: ${piecesGrown} piece${piecesGrown === 1 ? "" : "s"} of ${e.size} px grown so far` : `${e.size} × ${e.size} px`;
+  const rawAll = e && e.nest ? raw * e.layers : forever ? raw * piecesGrown : raw;
+  $("s_raw").textContent = !e ? "" : rawAll >= 1048576 ? (rawAll / 1048576).toFixed(1) + " MB" : Math.round(rawAll / 1024) + " KB";
+  $("s_ratio").textContent = e ? Math.round(rawAll / bytes).toLocaleString() + "×" : "";
+  $("s_time").textContent = !e ? "" : e.nest ? (e.ready ? e.time.toFixed(2) + " s" : "growing…") : forever ? (piecesGrown ? pieceTime.toFixed(2) + " s for the last piece" : "") : e.time.toFixed(2) + " s";
+  $("s_seed").textContent = s ? "#" + s.seed : "";
+}
+function change(edit, regrow) {       // apply a change to whatever is being edited
+  const s = cur();
+  if (!s) return;
+  edit(s);
+  if (regrow) { settle(s); need(s); sweep(); }
+  panel(); draw();
+}
+sel.onchange = () => change(s => { s.material = sel.value; s.fresh = true; }, true);
+$("quality").onchange = () => change(s => { s.quality = +$("quality").value; }, true);
+$("area").onchange = () => change(s => {
+  const to = +$("area").value;
+  if (s.mesh === "ground" && !s.area !== !to) s.tile = +(s.area ? s.tile * PIECE / s.area : s.tile * to / PIECE).toFixed(2);   // tile size is per photo when endless, per texture otherwise: keep the ground the same size
+  s.area = to; s.fresh = true;
+}, true);
+$("vary").onclick = () => change(s => { s.seed++; }, true);
+$("often").oninput = () => { const v = +$("often").value; $("v_often").textContent = v === 0 ? "none" : v === 1 ? "as in the file" : `${v.toFixed(1)} × as many`; };
+$("often").onchange = () => change(s => { s.often = +$("often").value; }, true);   // regrown when the slider is let go, not at every step of it
+for (const k of ["tile", "metal", "gloss", "relief"]) $(k).oninput = () => change(s => { s[k] = +$(k).value; }, false);
+$("reset1").onclick = () => change(s => Object.assign(s, defaults(THINGS[picked])), true);
+$("resetall").onclick = () => {
+  things.forEach((t, i) => { Object.assign(t, defaults(THINGS[i])); settle(t); need(t); });
+  cancelAnimationFrame(flight); Object.assign(cam, HOME); $("light").value = 130; $("sunh").value = 38; $("show").value = "1"; $("edges").checked = false;
+  sweep(); panel(); draw();
+};
+$("edges").onchange = draw;
+$("show").onchange = () => { panel(); draw(); };
+$("light").oninput = $("sunh").oninput = draw;
+function setScene(on) {
+  scene = on;
+  $("tab_flat").classList.toggle("on", !on); $("tab_scene").classList.toggle("on", on);
+  if (on && !meshes) { startScene(); $("show").value = "1"; }
+  if (!on && !(flat.show && flat.show.maps)) $("show").value = "0";
+  panel(); draw();
+}
+$("tab_flat").onclick = () => setScene(false);
+$("tab_scene").onclick = () => setScene(true);
+$("save").onclick = () => {
+  const s = cur(), e = s && s.show;
+  if (!e || e.endless || e.nest) return;
+  const mode = e.maps ? +$("show").value : 0, src = mode === 2 || mode === 3 ? e.maps : e.img, what = { 2: "normal", 3: "roughness" }[mode] || "colour";
+  const px = new Uint8Array(e.size * e.size * 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo); gl.readPixels(0, 0, e.size, e.size, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let i = 0; i < px.length; i += 4) { if (mode === 3) px[i] = px[i + 1] = px[i + 2] = px[i + 3]; px[i + 3] = 255; }
+  const c = document.createElement("canvas"); c.width = c.height = e.size;
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(px.buffer), e.size, e.size), 0, 0);
+  c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    a.download = `${s.material.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${what}-${e.size}-v${s.seed}.png`; a.click(); URL.revokeObjectURL(a.href); });
+};
+
+// ---------- uploads (only when served by serve.py) ----------
+const UPLOADS = /*UPLOADS*/false;
+if (UPLOADS) {
+  $("uploadbox").style.display = "";
+  const say = t => { $("upstatus").textContent = t; };
+  let watching = null;
+  async function poll() {
+    const { jobs } = await (await fetch("api/status")).json(), j = jobs[watching];
+    if (!j) return;
+    if (j.state === "queued") say(`${j.label}: waiting for the previous one to finish.`);
+    if (j.state === "running") say(`${j.label}: training, ${j.percent}% done. You can keep exploring.${j.notes ? " " + j.notes : ""}`);
+    if (j.state === "failed") { say(`${j.label} failed: ${j.message}`); watching = null; return; }
+    if (j.state === "done") {
+      Object.assign(MODELS, await (await fetch("api/materials")).json());
+      if (![...sel.options].some(o => o.value === j.label)) sel.add(new Option(j.label, j.label));
+      const s = cur() || flat;
+      s.material = j.label; s.fresh = true; settle(s); need(s); sweep(); panel(); draw();
+      say(`${j.label} is ready and selected.${j.notes ? " " + j.notes : ""}`); watching = null; return;
+    }
+    setTimeout(poll, 3000);
+  }
+  // a material asked for in words: the server finds textures that fit among Poly Haven's and ambientCG's CC0 materials; a click makes one
+  const started = j => { watching = j.job; say(`${j.label}: queued (${j.levels} quality levels, up to ${j.top} px).`); poll(); };
+  const find = async () => {
+    const q = $("words").value.trim();
+    if (!q) return say("Type a few words first, such as: wet cobblestone.");
+    say("Looking…");
+    const r = await fetch("api/search?q=" + encodeURIComponent(q)), j = await r.json();
+    $("matches").replaceChildren();
+    if (!r.ok) return say(j.error);
+    if (!j.matches.length) return say("No photo in the catalogue fits those words.");
+    for (const m of j.matches) {
+      const b = document.createElement("button"), im = new Image();
+      im.src = "api/thumb?id=" + encodeURIComponent(m.id); im.alt = m.name; b.title = m.name; b.append(im);
+      b.onclick = async () => {
+        if (watching) return say("One material is already training; wait for it to finish.");
+        say(`Fetching ${m.name}…`);
+        const r = await fetch("api/make?id=" + encodeURIComponent(m.id), { method: "POST" }), j = await r.json();
+        if (!r.ok) return say(j.error);
+        started(j);
+      };
+      $("matches").append(b);
+    }
+    say(`${j.matches.length} textures that fit (real CC0 materials from Poly Haven and ambientCG, with their own lighting maps). Click one to make it.` + (j.unknown.length ? ` Nothing mentions: ${j.unknown.join(", ")}.` : ""));
+  };
+  $("find").onclick = find;
+  $("words").onkeydown = e => { if (e.key === "Enter") find(); };
+  $("upload").onclick = async () => {
+    const file = $("file").files[0];
+    if (!file) return say("Choose an image first.");
+    if (watching) return say("One image is already training; wait for it to finish.");
+    say("Uploading…");
+    const r = await fetch("api/upload?name=" + encodeURIComponent(file.name) + ($("things").checked ? "&cells=1" : ""), { method: "POST", body: file });
+    const j = await r.json();
+    if (!r.ok) return say(j.error);
+    started(j);
+  };
+}
+// start from known settings: a reloaded page must not keep an old View the browser remembered
+$("show").value = "0"; $("edges").checked = false; $("light").value = 130; $("sunh").value = 38;
+if (!Object.keys(MESHES).length) $("tab_scene").parentNode.style.display = "none";
+if (FIRST) { settle(flat); fit(); need(flat); panel(); } else if (!UPLOADS) fail("No materials embedded."); else { fit(); panel(); }
+</script>
+</body>
+</html>

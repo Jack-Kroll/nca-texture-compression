@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+runs/
+data/
+results/
+demo/index.html
+demo/nca-materials.html
+web/vendor/

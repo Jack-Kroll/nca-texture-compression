@@ -1,0 +1,119 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NCA materials in three.js</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #151515; color: #ddd; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { display: block; }
+  #note { position: fixed; left: 12px; top: 10px; max-width: 560px; padding: 8px 10px; background: rgba(20, 20, 20, .78); border-radius: 6px; }
+  #note b { color: #fff; font-weight: 600; }
+</style>
+<div id="note">Loading…</div>
+<script type="module">
+// A scene whose every surface is grown from a .nca file by web/nca.js, drawn by three.js.
+// Serve the repository's root (python -m http.server) and open web/example-three.html.
+//   ?three=./vendor/three.module.js   where to take three.js from (default: unpkg, version 0.170.0)
+//   ?tiles=3                          the floor is (2 tiles + 1) squared pieces of an endless surface (default 2: 5 x 5)
+//   ?worker                           grow in a Web Worker (web/nca-worker.js): the page does not stall while a texture grows
+// Drag to look around, scroll to move in and out.
+import { createNCA } from "./nca.js";
+import { createNCAWorker } from "./nca-worker.js";
+import { ncaStandardMaterial, ncaPieceTextures } from "./nca-three.js";
+
+const q = new URLSearchParams(location.search), note = document.getElementById("note");
+const THREE = await import(q.get("three") || "https://unpkg.com/three@0.170.0/build/three.module.js");
+const R = +(q.get("tiles") || 2), TILE = 2.5;                 // a photo of the floor's material is 2.5 m wide
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fb4c8);
+scene.fog = new THREE.Fog(0x9fb4c8, 14, 34);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x6b5a48, 1.1));
+const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
+sun.position.set(-5, 7, 4);
+scene.add(sun);
+
+// the decoder: its own hidden canvas and WebGL2 context, nothing shared with three.js; with ?worker, in a worker
+const nca = q.has("worker") ? createNCAWorker() : createNCA();
+const files = {}, load = async name => {
+  const answer = await fetch(`../materials/${name}.nca`);
+  if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+  return files[name] = await nca.load(await answer.arrayBuffer());
+};
+const things = [                                                // what stands on the floor, and what it wears
+  { file: "brick_fast", make: () => new THREE.BoxGeometry(3.2, 1.6, 0.4), at: [0, 0.8, -2.2], repeat: [2, 1] },
+  { file: "rust_fast", make: () => new THREE.SphereGeometry(0.7, 64, 32), at: [1.9, 0.7, 0.3], repeat: [2, 1], metalness: 0.4 },
+  { file: "bark_fast", make: () => new THREE.CylinderGeometry(0.32, 0.36, 2.6, 48, 1), at: [-2.0, 0.36, 0.9], turn: [0, 0.5, Math.PI / 2], repeat: [2, 2] },
+  { file: "lichen_rock_fast", make: () => new THREE.IcosahedronGeometry(0.8, 3), at: [-0.4, 0.55, 0.4], repeat: [2, 1] },
+];
+const frame = () => new Promise(done => { const t = setTimeout(done, 50); requestAnimationFrame(() => { clearTimeout(t); done(); }); });   // a tab in the background gets no frames: do not wait for one for ever
+const floor = "gravel_fast", t0 = performance.now();
+let yaw = 0.55, pitch = 0.42, dist = 9, drag = null;
+let grown = 0, seconds = 0, pixels = 0, stall = 0, tick = performance.now();
+const meter = setInterval(() => { const now = performance.now(); stall = Math.max(stall, now - tick); tick = now; }, 4);   // the longest the page itself stood still
+const report = () => {
+  const names = [...new Set([floor, ...things.map(t => t.file)])].filter(n => files[n]);
+  const bytes = names.reduce((a, n) => a + files[n].bytes, 0);
+  note.innerHTML = `<b>${names.length} materials, ${(bytes / 1000).toFixed(1)} KB of files in all.</b> ` +
+    `${grown} texture sets grown from them and handed to three.js in ${seconds.toFixed(1)} s (${((performance.now() - t0) / 1000).toFixed(1)} s since the page opened): ` +
+    `${(pixels * 8 / 1e6).toFixed(0)} MB of colour, normal and roughness if they were stored raw. ` +
+    `The floor is ${(2 * R + 1) ** 2} pieces of one endless surface: no piece is like another, and they meet without a seam. ` +
+    `Grown ${q.has("worker") ? "in a worker" : "on the page's own thread (add ?worker to move it off)"}; the page's longest pause so far: ${stall.toFixed(0)} ms.`;
+};
+
+// the objects: one finite texture set each (it repeats at its edges, so it can wrap round a shape)
+for (const t of things) {
+  const mat = await load(t.file), at = performance.now(), m = await ncaStandardMaterial(THREE, nca, mat, { seed: 1, metalness: t.metalness || 0 });
+  for (const x of [m.map, m.normalMap, m.roughnessMap]) if (x) x.repeat.set(...t.repeat);
+  const mesh = new THREE.Mesh(t.make(), m);
+  mesh.position.set(...t.at);
+  if (t.turn) mesh.rotation.set(...t.turn);
+  scene.add(mesh);
+  grown++; seconds += (performance.now() - at) / 1000; pixels += m.userData.nca.size ** 2;
+  report(); draw();
+  await frame();
+}
+
+// the floor: tiles one photo wide, nearest first, each wearing its own piece of the endless surface
+const ground = await load(floor), order = [];
+for (let py = -R; py <= R; py++) for (let px = -R; px <= R; px++) order.push([px, py]);
+order.sort((a, b) => a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2);
+const square = new THREE.PlaneGeometry(TILE, TILE).rotateX(-Math.PI / 2);   // flat, its texture's top away from the viewer
+for (const [px, py] of order) {
+  const at = performance.now(), t = await ncaPieceTextures(THREE, nca, ground, px, py, { seed: 1 });
+  const mesh = new THREE.Mesh(square, new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, roughness: 1, metalness: 0 }));
+  mesh.position.set((px + 0.5) * TILE, 0, (py + 0.5) * TILE);
+  scene.add(mesh);
+  grown++; seconds += (performance.now() - at) / 1000; pixels += t.size ** 2;
+  report(); draw();
+  await frame();
+}
+clearInterval(meter);
+report();
+window.done = { grown, seconds, pixels, stall };                // for whoever wants to check
+
+// looking around: drag turns the camera about the middle of the scene, the wheel moves it in and out
+function draw() {
+  const w = innerWidth, h = innerHeight;
+  if (renderer.domElement.width !== Math.floor(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.floor(h * renderer.getPixelRatio())) {
+    renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  camera.position.set(dist * Math.sin(yaw) * Math.cos(pitch), dist * Math.sin(pitch) + 0.6, dist * Math.cos(yaw) * Math.cos(pitch));
+  camera.lookAt(0, 0.6, 0);
+  renderer.render(scene, camera);
+}
+const el = renderer.domElement;
+el.addEventListener("pointerdown", e => { drag = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); });
+el.addEventListener("pointermove", e => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.006; pitch = Math.min(1.45, Math.max(0.05, pitch + (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY]; draw();
+});
+el.addEventListener("pointerup", () => { drag = null; });
+el.addEventListener("wheel", e => { e.preventDefault(); dist = Math.min(26, Math.max(3, dist * Math.exp(e.deltaY * 0.001))); draw(); }, { passive: false });
+addEventListener("resize", draw);
+draw();
+</script>
