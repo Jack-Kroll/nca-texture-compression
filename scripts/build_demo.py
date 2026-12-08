@@ -28,7 +28,7 @@ html = open("demo/template.html").read().replace("/*MODELS*/{}", json.dumps(mode
 html = html.replace("/*NCA_CORE*/", open("web/nca.js").read().replace("export function createNCA", "function createNCA"))
 html = html.replace("/*MESHES*/{}", open("demo/meshes.json").read())   # the 3D scene's models
 if a.bare:
-    html = html.replace('<button id="save">Download PNG</button>', '<button id="save" hidden>Download PNG</button>')
+    html = html.replace('<button class="btn" id="save">', '<button class="btn" id="save" hidden>')
     title = re.search(r"<title>.*?</title>", html, re.S).group(0)
     style = re.search(r"<style>.*?</style>", html, re.S).group(0)
     body = re.search(r"<body>(.*)</body>", html, re.S).group(1)

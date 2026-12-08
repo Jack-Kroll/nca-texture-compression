@@ -13,6 +13,8 @@ colour, normal and roughness maps as 1,024-pixel JPEGs come to about 0.9 MB for 
 (including an endless surface that grows as you move) and a small 3D scene whose objects you can re-cover.
 It needs WebGL2 and nothing else.
 
+By Jack Kroll. More projects at [jackish.com](https://jackish.com).
+
 ## Using it
 
 **In a web page.** `web/nca.js` is the decoder as one ES module with no dependencies. `web/README.md` has the

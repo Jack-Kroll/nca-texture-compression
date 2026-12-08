@@ -1,150 +1,273 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NCA materials</title>
+<title>NCA textures - jackish</title>
+<meta name="description" content="Game materials stored as a few kilobytes of rules. The GPU grows each texture from its file; no image is stored.">
+<meta name="color-scheme" content="light dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: dark; --bg:#141516; --panel:#1d1f21; --line:#2e3134; --text:#e8e6e1; --dim:#9a9891; --accent:#d9b44a; }
-  * { box-sizing: border-box; }
-  html, body { height:100%; }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; display:flex; }
-  #stage { flex:1 1 auto; position:relative; min-width:0; }
-  canvas#view { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
-  canvas#view.drag { cursor:grabbing; }
-  #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,21,22,.85); border:1px solid var(--line); border-radius:8px; padding:10px 16px; display:none; }
-  #hud { position:absolute; left:12px; bottom:12px; background:rgba(20,21,22,.75); border-radius:6px; padding:4px 10px; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; pointer-events:none; }
-  #err { position:absolute; left:12px; top:12px; color:#ff8a7a; max-width:80%; white-space:pre-wrap; }
-  aside { flex:0 0 300px; background:var(--panel); border-left:1px solid var(--line); padding:18px; overflow-y:auto; }
-  h1 { font-size:17px; margin:0 0 4px; font-weight:600; }
-  p.sub { margin:0 0 6px; color:var(--dim); font-size:13px; }
-  label { display:block; font-size:12px; color:var(--dim); margin:14px 0 4px; }
-  select, button { font:inherit; color:var(--text); background:#2a2d30; border:1px solid var(--line); border-radius:5px; padding:7px 10px; }
-  select { width:100%; }
-  button { cursor:pointer; } button:hover { border-color:var(--accent); }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
-  .check { display:flex; gap:8px; align-items:center; margin-top:14px; color:var(--text); font-size:13px; }
-  .check input { accent-color:var(--accent); }
-  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 12px; margin:18px 0 0; padding-top:14px; border-top:1px solid var(--line); font-size:13px; font-variant-numeric:tabular-nums; }
-  dt { color:var(--dim); } dd { margin:0; text-align:right; }
-  .hint { color:var(--dim); font-size:12px; margin-top:4px; }
-  input[type=range] { width:100%; accent-color:var(--accent); }
-  .tabs { display:flex; margin-top:14px; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-  .tabs button { flex:1; border:0; border-radius:0; background:transparent; color:var(--dim); }
-  .tabs button.on { background:#34383c; color:var(--text); }
-  .picked { margin-top:14px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:13px; }
-  input[type=text] { font:inherit; color:var(--text); background:#2a2d30; border:1px solid var(--line); border-radius:5px; padding:7px 10px; }
-  #matches { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; margin-top:6px; }
-  #matches button { padding:0; overflow:hidden; line-height:0; }
-  #matches img { width:100%; aspect-ratio:1; object-fit:cover; display:block; }
-  .val { float:right; color:var(--text); font-variant-numeric:tabular-nums; }
-  @media (max-width: 700px) { body { flex-direction:column; } aside { flex:0 0 auto; border-left:0; border-top:1px solid var(--line); } #stage { min-height:60vh; } }
+  /* The same frame and controls as the other jackish pages: a bar, the canvas, a docked sidebar. */
+  :root {
+    --font: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --fs-xs: 12px; --fs-sm: 13px; --fs-base: 14px;
+    --bar-h: 52px; --pill: 999px; --t-fast: 90ms;
+  }
+  :root, :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #e7e8e5; --surface: #f0f1ee; --surface-2: #fafaf8; --surface-3: #dcdeda;
+    --rule: #cfd1cc; --rule-2: #c3c6c0;
+    --dim: #7b8087; --muted: #575c63; --text: #22252a; --bright: #15171a;
+    --accent: #1d4f8f; --accent-ink: #f4f5f2; --accent-wash: rgba(29, 79, 143, 0.12);
+    --bad: #a3352c; --canvas-void: #dcdeda;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #17181a; --surface: #1f2124; --surface-2: #2a2c30; --surface-3: #131416;
+    --rule: #33353a; --rule-2: #414449;
+    --dim: #7f8388; --muted: #a2a5aa; --text: #dfddd7; --bright: #eceae4;
+    --accent: #8fb6ee; --accent-ink: #111316; --accent-wash: rgba(143, 182, 238, 0.14);
+    --bad: #e0685c; --canvas-void: #111214;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; display: flex; flex-direction: column; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 400 var(--fs-base)/1.55 var(--font); font-variant-ligatures: none;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+  }
+  p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* ---------- bar ---------- */
+  .bar {
+    position: relative; z-index: 20; display: flex; align-items: stretch; flex: 0 0 auto;
+    min-height: var(--bar-h); background: var(--bg); border-bottom: 1px solid var(--rule-2);
+    font-size: var(--fs-xs); user-select: none;
+  }
+  .bar__seg { display: flex; align-items: center; gap: 8px; padding: 0 16px; border-right: 1px solid var(--rule); color: var(--muted); white-space: nowrap; }
+  .bar__right { display: flex; align-items: stretch; margin-left: auto; }
+  .bar__right .bar__seg { border-right: 0; border-left: 1px solid var(--rule); }
+  .bar__k { color: var(--dim); }
+  .bar__v { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bar__back { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-right: 1px solid var(--rule); color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .bar__back:hover { color: var(--bright); background: var(--surface-2); }
+  .bar__back span[aria-hidden] { color: var(--accent); }
+  .bar__seg--btn { border: 0; border-left: 1px solid var(--rule); background: none; font-size: var(--fs-xs); cursor: pointer; }
+  .bar__seg--btn:hover { background: var(--surface-2); color: var(--bright); }
+
+  /* ---------- layout ---------- */
+  .work { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 264px; }
+  .work.is-collapsed { grid-template-columns: minmax(0, 1fr); }
+  .work.is-collapsed .side { display: none; }
+  .stage { position: relative; min-width: 0; overflow: hidden; background: var(--canvas-void); }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #view.drag { cursor: grabbing; }
+  .tip {
+    position: absolute; left: 12px; bottom: 12px; z-index: 5; padding: 4px 9px;
+    border: 1px solid var(--rule-2); background: var(--surface); color: var(--muted);
+    font-size: var(--fs-xs); font-weight: 600; user-select: none; pointer-events: none;
+  }
+  .status { border-radius: 9px; padding: 6px 10px; border: 1px solid var(--rule-2); background: var(--surface); color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+  #busy { position: absolute; left: 50%; top: 50%; z-index: 5; transform: translate(-50%, -50%); display: none; }
+  #err { position: absolute; left: 12px; top: 12px; z-index: 6; max-width: 80%; color: var(--bad); white-space: pre-wrap; }
+  #err:empty { display: none; }
+  .side { min-height: 0; border-left: 1px solid var(--rule-2); background: var(--surface); overflow-y: auto; }
+  .scroll { scrollbar-width: thin; scrollbar-color: var(--rule) var(--surface-3); }
+
+  /* ---------- controls ---------- */
+  .group { padding: 12px 13px; border-bottom: 1px solid var(--rule); }
+  .group:last-child { border-bottom: 0; }
+  .group__head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+  .group__note { font-weight: 400; letter-spacing: 0.02em; color: var(--dim); text-align: right; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 34px; padding: 6px 15px;
+    border: 1px solid var(--rule-2); border-radius: 9px; background: var(--surface-2); color: var(--text);
+    font-size: var(--fs-xs); font-weight: 600; cursor: pointer; transition: background var(--t-fast), color var(--t-fast);
+  }
+  .btn:hover { background: var(--surface); color: var(--bright); }
+  .btn:active { background: var(--surface-3); }
+  .btn--primary { border-color: var(--bright); background: var(--bright); color: var(--bg); }
+  .btn--primary:hover { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+  .btn-row { display: flex; gap: 5px; margin-top: 10px; }
+  .btn-row > .btn { flex: 1; }
+
+  .field { width: 100%; min-width: 0; padding: 6px 8px; border: 1px solid var(--rule-2); border-radius: 9px; background: var(--surface-2); color: var(--text); font-size: var(--fs-sm); }
+  .field::placeholder { color: var(--dim); }
+  .field[type="file"] { font-size: var(--fs-xs); }
+  select.field {
+    -webkit-appearance: none; appearance: none; padding-right: 24px; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 13px) 52%, calc(100% - 8px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+  }
+  .ctl { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+  .ctl > label { flex: 0 0 62px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+  .ctl__val { flex: 0 0 auto; min-width: 48px; font-size: var(--fs-sm); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+
+  input[type="range"] { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 18px; background: none; cursor: pointer; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 5px; border: 1px solid var(--rule-2); border-radius: var(--pill); background: var(--surface-3); }
+  input[type="range"]::-moz-range-track { height: 5px; border: 1px solid var(--rule-2); border-radius: var(--pill); background: var(--surface-3); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 9px; height: 15px; margin-top: -6px; border: 1px solid var(--rule-2); border-radius: 50%; background: var(--surface-2); }
+  input[type="range"]::-moz-range-thumb { width: 9px; height: 15px; border: 1px solid var(--rule-2); border-radius: 50%; background: var(--surface-2); }
+  input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
+  input[type="range"]:hover::-moz-range-thumb { background: var(--accent); }
+
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); cursor: pointer; }
+  .toggle:hover { color: var(--bright); }
+  .toggle input { -webkit-appearance: none; appearance: none; position: relative; width: 13px; height: 13px; margin: 0; border: 1px solid var(--rule-2); border-radius: 4px; background: var(--surface-2); cursor: pointer; }
+  .toggle input:checked::after { content: ""; position: absolute; inset: 2px; background: var(--accent); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--rule-2); border-radius: 7px;
+    background: var(--surface-2); color: var(--muted); font-size: var(--fs-xs); letter-spacing: 0.04em; cursor: pointer;
+    transition: color var(--t-fast), background var(--t-fast);
+  }
+  .chip:hover { color: var(--bright); background: var(--surface); }
+  .chip[aria-pressed="true"] { background: var(--accent-wash); color: var(--bright); font-weight: 600; }
+
+  .note { margin-top: 10px; font-size: var(--fs-xs); line-height: 1.6; color: var(--dim); }
+  .side__search { display: flex; gap: 5px; margin-top: 10px; }
+  .side__search .field { flex: 1; }
+  #matches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
+  #matches button { padding: 0; border: 1px solid var(--rule-2); border-radius: 7px; background: none; overflow: hidden; line-height: 0; cursor: pointer; }
+  #matches img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+
+  @media (max-width: 1080px) { .bar__seg--hide { display: none; } }
+  @media (max-width: 860px) {
+    .work { grid-template-columns: minmax(0, 1fr); grid-template-rows: 58vh auto; overflow-y: auto; }
+    .work.is-collapsed { grid-template-rows: minmax(0, 1fr); }
+    .side { border-left: 0; border-top: 1px solid var(--rule-2); overflow: visible; }
+    .tip { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.001ms !important; } }
 </style>
 </head>
 <body>
-<div id="stage">
-  <canvas id="view"></canvas>
-  <div id="busy">Growing…</div>
-  <div id="hud"></div>
-  <div id="err"></div>
-</div>
-<aside>
-  <h1>NCA materials</h1>
-  <p class="sub">Each material is a tiny file of rules. Your GPU grows the texture from it; no image is stored.</p>
-  <p class="sub" id="howto"></p>
-
-  <div class="tabs">
-    <button id="tab_flat" class="on">Flat</button>
-    <button id="tab_scene">3D scene</button>
+<script>
+// the theme, set before anything is drawn (shared with the other jackish pages)
+try { document.documentElement.dataset.theme = localStorage.getItem("jackish:theme") === "dark" ? "dark" : "light"; }
+catch (e) { document.documentElement.dataset.theme = "light"; }
+</script>
+<header class="bar">
+  <a class="bar__back" href="https://jackish.com/"><span aria-hidden="true">&#8592;</span> Index</a>
+  <div class="bar__seg"><span class="bar__v">NCA textures</span></div>
+  <div class="bar__right">
+    <div class="bar__seg bar__seg--hide stat"><span class="bar__k">file</span><span class="bar__v" id="s_bytes"></span></div>
+    <div class="bar__seg bar__seg--hide stat"><span class="bar__k">texture</span><span class="bar__v" id="s_out"></span></div>
+    <div class="bar__seg bar__seg--hide stat"><span class="bar__k">smaller</span><span class="bar__v" id="s_ratio"></span></div>
+    <div class="bar__seg bar__seg--hide stat"><span class="bar__k">grown in</span><span class="bar__v" id="s_time"></span></div>
+    <div class="bar__seg bar__seg--hide" id="zoomseg"><span class="bar__k">zoom</span><span class="bar__v" id="hud"></span></div>
+    <a class="bar__seg bar__seg--btn bar__seg--hide" href="https://github.com/Jack-Kroll/nca-texture-compression" target="_blank" rel="noopener noreferrer">
+      <span class="bar__k">source</span><span class="bar__v">GitHub</span>
+    </a>
+    <button class="bar__seg bar__seg--btn" id="panelToggle" aria-pressed="true" aria-controls="side">
+      <span class="bar__k">panel</span><span class="bar__v" id="panelState">shown</span>
+    </button>
+    <button class="bar__seg bar__seg--btn" id="themeToggle">
+      <span class="bar__k">theme</span><span class="bar__v" id="themeState">light</span>
+    </button>
   </div>
+</header>
 
-  <div id="pickbox" hidden>
-    <div class="picked" id="picked"></div>
-  </div>
+<main class="work" id="work">
+  <section class="stage">
+    <canvas id="view"></canvas>
+    <div class="status" id="busy">Growing…</div>
+    <div class="status" id="err"></div>
+    <p class="tip" id="howto"></p>
+  </section>
 
-  <div id="matbox">
-    <label for="model">Material</label>
-    <select id="model" autocomplete="off"></select>
-
-    <label for="quality">Quality</label>
-    <select id="quality" autocomplete="off"></select>
-    <div class="hint">Same pattern, finer detail. Each step doubles the resolution.</div>
-
-    <label for="area">Area</label>
-    <select id="area" autocomplete="off">
-      <option value="32">Small (half the photo's width)</option>
-      <option value="64" selected>Medium (as wide as the photo)</option>
-      <option value="128">Large (2 photos wide)</option>
-      <option value="256">Very large (4 photos wide)</option>
-      <option value="0">Endless (grows as you move)</option>
-    </select>
-    <div class="hint">More area means more unique surface, not more detail. Every part is new: the photo is never repeated.</div>
-
-    <div id="oftenbox" hidden>
-      <label for="often">One-off features <span class="val" id="v_often"></span></label>
-      <input id="often" type="range" min="0" max="2" step="0.1">
-      <div class="hint">How often the things the photo has only one or two of turn up (a knot, a long crack). Where they go changes with the variation.</div>
+  <aside class="side scroll" id="side">
+    <div class="group">
+      <div class="group__head"><span>View</span></div>
+      <div class="chips" id="tabs">
+        <button class="chip" type="button" id="tab_flat" aria-pressed="true">Flat</button>
+        <button class="chip" type="button" id="tab_scene" aria-pressed="false">3D scene</button>
+      </div>
+      <div id="showbox" style="margin-top:6px">
+        <div class="ctl">
+          <label for="show">Show</label>
+          <select class="field" id="show" autocomplete="off">
+            <option value="0">Colour</option>
+            <option value="1">Lit</option>
+            <option value="4">Lit, no normals</option>
+            <option value="2">Normal map</option>
+            <option value="3">Roughness</option>
+          </select>
+        </div>
+      </div>
+      <div id="lightbox">
+        <div class="ctl"><label for="light">Light</label><input type="range" id="light" min="0" max="360" value="130"></div>
+        <div class="ctl"><label for="sunh">Height</label><input type="range" id="sunh" min="8" max="85" value="38"></div>
+      </div>
+      <div class="toggles"><label class="toggle"><input type="checkbox" id="edges">Show repeats</label></div>
     </div>
-  </div>
 
-  <div id="objbox" hidden>
-    <label for="tile"><span id="l_tile">Size of one tile</span> <span class="val" id="v_tile"></span></label>
-    <input id="tile" type="range" min="0.25" max="12" step="0.05">
-    <label for="metal">Metal <span class="val" id="v_metal"></span></label>
-    <input id="metal" type="range" min="0" max="1" step="0.01">
-    <label for="gloss">Smoothness <span class="val" id="v_gloss"></span></label>
-    <input id="gloss" type="range" min="-1" max="1" step="0.01">
-    <div class="hint">In the middle, the material's own roughness map is used as it is.</div>
-    <label for="relief">Relief strength <span class="val" id="v_relief"></span></label>
-    <input id="relief" type="range" min="0" max="2" step="0.01">
-  </div>
+    <div class="group" id="matbox">
+      <div class="group__head"><span>Material</span><span class="group__note" id="picked"></span></div>
+      <select class="field" id="model" autocomplete="off" aria-label="Material"></select>
+      <div class="ctl" style="margin-top:4px"><label for="quality">Quality</label><select class="field" id="quality" autocomplete="off"></select></div>
+      <div class="ctl" title="How much surface is grown. More area is more unique surface, not more detail.">
+        <label for="area">Area</label>
+        <select class="field" id="area" autocomplete="off">
+          <option value="32">Small</option>
+          <option value="64" selected>Medium</option>
+          <option value="128">Large</option>
+          <option value="256">Very large</option>
+          <option value="0">Endless</option>
+        </select>
+      </div>
+      <div class="ctl" id="oftenbox" hidden title="How often the things the photo has only one or two of turn up, such as a knot or a long crack.">
+        <label for="often">One-offs</label>
+        <input type="range" id="often" min="0" max="2" step="0.1">
+        <span class="ctl__val" id="v_often"></span>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn--primary" id="vary">New variation</button>
+        <button class="btn" id="save">Save PNG</button>
+      </div>
+    </div>
 
-  <div id="showbox">
-    <label for="show">View</label>
-    <select id="show" autocomplete="off">
-      <option value="0">Colour only (unlit)</option>
-      <option value="1">Lit (colour + normal + roughness)</option>
-      <option value="4">Lit, without the normal map</option>
-      <option value="2">Normal map</option>
-      <option value="3">Roughness map</option>
-    </select>
-  </div>
-  <div id="lightbox">
-    <label for="light">Light direction</label>
-    <input id="light" type="range" min="0" max="360" value="130">
-    <label for="sunh">Light height</label>
-    <input id="sunh" type="range" min="8" max="85" value="38">
-  </div>
+    <div class="group" id="objbox" hidden>
+      <div class="group__head"><span>Object</span></div>
+      <div class="ctl" title="How wide the texture is laid on the object."><label for="tile" id="l_tile">Tile</label><input type="range" id="tile" min="0.25" max="12" step="0.05"><span class="ctl__val" id="v_tile"></span></div>
+      <div class="ctl"><label for="metal">Metal</label><input type="range" id="metal" min="0" max="1" step="0.01"><span class="ctl__val" id="v_metal"></span></div>
+      <div class="ctl"><label for="gloss">Smooth</label><input type="range" id="gloss" min="-1" max="1" step="0.01"><span class="ctl__val" id="v_gloss"></span></div>
+      <div class="ctl"><label for="relief">Relief</label><input type="range" id="relief" min="0" max="2" step="0.01"><span class="ctl__val" id="v_relief"></span></div>
+      <div class="btn-row"><button class="btn" id="reset1">Reset object</button></div>
+    </div>
 
-  <div class="row">
-    <button id="vary">New variation</button>
-    <button id="save">Download PNG</button>
-    <button id="reset1" hidden>Reset object</button>
-    <button id="resetall" hidden>Reset scene</button>
-  </div>
-  <label class="check"><input type="checkbox" id="edges"> Show where it repeats</label>
+    <div class="group" id="credit" hidden>
+      <div class="group__head"><span>Scene</span><span class="group__note">models: Poly Haven, CC0</span></div>
+      <div class="btn-row" style="margin-top:0"><button class="btn" id="resetall">Reset scene</button></div>
+    </div>
 
-  <div id="uploadbox" style="display:none">
-    <label for="file">Make a material from your own image</label>
-    <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" style="width:100%; font-size:12px">
-    <label class="check" style="margin-top:8px" title="Pebbles, cobbles, river stones: each one is given an outline of its own, so they do not run together."><input type="checkbox" id="things"> It is made of separate stones or pieces</label>
-    <div class="row" style="margin-top:8px"><button id="upload">Create material</button></div>
-    <label for="words">Or describe one</label>
-    <div class="row" style="margin-top:0"><input type="text" id="words" placeholder="old mossy brick wall" style="flex:1; min-width:0"><button id="find">Find</button></div>
-    <div id="matches"></div>
-    <div class="hint" id="upstatus">Works on surfaces such as ground, walls, bark, fabric or metal. Best from a photo taken square on, in shade or under cloud: hard sun and a slanted view end up in the material. Training runs on this computer and takes about 40 minutes. Lighting maps are estimated from the photo.</div>
-  </div>
-
-  <dl>
-    <dt>Material file</dt><dd id="s_bytes"></dd>
-    <dt>Texture</dt><dd id="s_out"></dd>
-    <dt>Same texture, raw</dt><dd id="s_raw"></dd>
-    <dt>Smaller by</dt><dd id="s_ratio"></dd>
-    <dt>Time to grow</dt><dd id="s_time"></dd>
-    <dt>Variation</dt><dd id="s_seed"></dd>
-  </dl>
-  <p class="hint" id="credit" hidden>Scene models: Poly Haven (CC0), by Rob Tuytel, Rico Cilliers, Jenelle van Heerden, Amal Kumar and Serhii Khromov.</p>
-</aside>
+    <div class="group" id="uploadbox" style="display:none">
+      <div class="group__head"><span>Make your own</span></div>
+      <input class="field" type="file" id="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" aria-label="A photo of a surface">
+      <div class="toggles"><label class="toggle" title="Pebbles, cobbles, river stones: each one is given an outline of its own, so they do not run together."><input type="checkbox" id="things">Separate stones or pieces</label></div>
+      <div class="btn-row"><button class="btn btn--primary" id="upload">Create material</button></div>
+      <div class="side__search">
+        <input class="field" type="text" id="words" placeholder="or describe one: mossy brick wall" aria-label="Describe a material">
+        <button class="btn" id="find">Find</button>
+      </div>
+      <div id="matches"></div>
+      <p class="note" id="upstatus">About 40 minutes, on this computer. A square-on photo in soft light works best.</p>
+    </div>
+  </aside>
+</main>
 <script>
 const MODELS = /*MODELS*/{};
 const MESHES = /*MESHES*/{};   // the scene's models (scripts/build_meshes.py)
@@ -154,6 +277,7 @@ const MAX_SIZE = 2048;
 /*NCA_CORE*/
 const $ = id => document.getElementById(id);
 const canvas = $("view");
+let VOID = [0.86, 0.87, 0.85];          // the colour behind the texture: the page's, set with the theme
 function fail(msg) { $("err").textContent = msg; throw new Error(msg); }
 const NCA = createNCA(canvas, { attributes: { antialias: true }, onError: msg => { $("err").textContent = msg; } });
 const { gl, load, program, freeGrid, grow, macroPiece, piece, f, U, progBake, aniso, quad, mapsRule, freeTex, PIECE } = NCA;
@@ -322,9 +446,9 @@ function choices(s) {                            // the quality settings this ma
   const M = material(s.material).M, r = M.rules[1] && M.rules[1].scale !== 1 ? M.rules[1] : null, out = [];
   if (r && r.levels) ["Draft", "Low", "Medium", "High", "Extra", "Ultra"].slice(0, r.levels + 2).forEach((name, i) => {
     const size = (s.area || PIECE) << (i + 1);     // area 0 = endless: the size of one piece
-    if (size <= (s.area ? MAX_SIZE : s === flat ? 1024 : MAX_SIZE / (NEST / PIECE))) out.push([i + 1, `${name} — ${size} px${s.area ? "" : " per photo width"}${i >= r.levels ? " (beyond training)" : ""}`]);
+    if (size <= (s.area ? MAX_SIZE : s === flat ? 1024 : MAX_SIZE / (NEST / PIECE))) out.push([i + 1, `${name} · ${size} px`]);
   });
-  else out.push([1, r ? `Fixed — ${s.area * r.scale} px` : `Layout only — ${s.area} px`]);
+  else out.push([1, r ? `Fixed · ${s.area * r.scale} px` : `Layout · ${s.area} px`]);
   return out;
 }
 const wholeOnly = name => !!material(name).M.rules[0].joints;   // a pattern laid brick by brick does not fit into half a photo: 2.5 bricks cannot repeat
@@ -466,7 +590,7 @@ function drawEndless() {
   const key = base + "|" + piecesLit;
   if (key !== piecesFor) { pieces.forEach(freePiece); pieces.clear(); piecesFor = key; piecesGrown = 0; }
   const cw = canvas.width, ch = canvas.height, sp = flat.show.size * zoom, p = progShow;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(0.08, 0.08, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cw, ch); gl.clearColor(...VOID, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(p); gl.uniform1i(U(p, "img"), 0); gl.uniform1i(U(p, "maps"), 1);
   gl.uniform1f(U(p, "mode"), viewMode()); gl.uniform1f(U(p, "edges"), 0); gl.uniform2f(U(p, "center"), 0.5, 0.5); gl.uniform2f(U(p, "span"), 1, 1);
   gl.uniform3fv(U(p, "light"), lightDir());
@@ -527,7 +651,7 @@ function draw() {
   if (endless()) return drawEndless();
   gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
   const e = flat.show;
-  if (!e || !e.img) { gl.clearColor(0.08, 0.08, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }   // nothing grown yet
+  if (!e || !e.img) { gl.clearColor(...VOID, 1); gl.clear(gl.COLOR_BUFFER_BIT); return; }   // nothing grown yet
   const p = progShow;
   gl.useProgram(p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.img.tex);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (e.maps || e.img).tex);
@@ -668,7 +792,6 @@ function drawScene() {
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
   gl.disable(gl.DEPTH_TEST);
   const t = cur();
-  $("hud").textContent = t ? `${t.name}: ${t.material}` : ""; $("hud").hidden = !t;
   if (glow > 0) requestAnimationFrame(draw);
 }
 function pick(cx, cy) {                         // which object is under this point of the page: its index, or null
@@ -760,22 +883,20 @@ const sel = $("model");
 Object.keys(MODELS).forEach(k => sel.add(new Option(k, k)));
 function panel() {                    // show the settings of whatever is being edited: the flat view or the picked object
   const s = cur() && cur().material in MODELS ? cur() : null, e = s && s.show, m = viewMode();
-  $("pickbox").hidden = !scene;
-  $("picked").textContent = !scene ? "" : s ? `Editing: ${s.name}` : "Click an object to change its material.";
+  $("picked").textContent = scene && s ? s.name : "";
+  $("zoomseg").hidden = scene;
   $("matbox").hidden = $("vary").hidden = !s;
   const forever = !!(e && (e.endless || e.nest));
-  document.querySelector("dl").style.display = s ? "" : "none";
+  document.querySelectorAll(".stat").forEach(x => { x.hidden = !s; });
   $("save").style.display = s && !forever ? "" : "none";
   $("edges").parentNode.style.display = forever ? "none" : "";
   $("area").querySelector('[value="0"]').hidden = $("area").querySelector('[value="0"]').disabled = scene && !(s && s.mesh === "ground");   // objects in the scene have a size; its ground need not
-  $("area").querySelector('[value="0"]').textContent = scene ? "Endless (never repeats, out to the horizon)" : "Endless (grows as you move)";
   $("objbox").hidden = $("reset1").hidden = !(scene && s);
   $("resetall").hidden = $("credit").hidden = !scene;
   $("showbox").hidden = !scene && !(flat.show && flat.show.maps);
   $("lightbox").hidden = m !== 1 && m !== 4;
-  $("howto").textContent = scene ? "Click an object to change what it is made of. Double-click it to move in close, or the ground to step back. Drag to look around, scroll to zoom."
-    : s && s.area === 0 ? "Drag in any direction for as long as you like: new surface is grown as it comes into view, and no part of it is ever repeated."
-    : "Drag to move around, scroll to zoom. It repeats seamlessly in every direction.";
+  $("howto").textContent = (scene ? ["Click an object to change its material", "double-click to move in", "drag to look", "scroll to zoom"]
+    : s && s.area === 0 ? ["Drag anywhere: it never repeats", "scroll to zoom"] : ["Drag to move", "scroll to zoom"]).join("\u00a0 \u00b7 \u00a0");
   if (s) {
     sel.value = s.material;
     const q = $("quality"); q.innerHTML = "";
@@ -785,21 +906,18 @@ function panel() {                    // show the settings of whatever is being 
     $("area").value = s.area;
     $("oftenbox").hidden = !oneOffs(s.material);
     $("often").value = s.often;
-    $("v_often").textContent = s.often === 0 ? "none" : s.often === 1 ? "as in the file" : `${s.often.toFixed(1)} × as many`;
+    $("v_often").textContent = s.often ? `${s.often.toFixed(1)}×` : "none";
     $("tile").value = s.tile; $("metal").value = s.metal; $("gloss").value = s.gloss; $("relief").value = s.relief;
-    $("v_tile").textContent = `${(+s.tile).toFixed(2)} m`; $("l_tile").textContent = s.area ? "Size of one tile" : "Width of one photo"; $("v_metal").textContent = `${Math.round(s.metal * 100)}%`;
-    $("v_gloss").textContent = s.gloss > 0 ? `smoother +${Math.round(s.gloss * 100)}%` : s.gloss < 0 ? `rougher ${Math.round(s.gloss * 100)}%` : "as measured";
+    $("v_tile").textContent = `${(+s.tile).toFixed(2)} m`; $("l_tile").textContent = s.area ? "Tile" : "Photo"; $("v_metal").textContent = `${Math.round(s.metal * 100)}%`;
+    $("v_gloss").textContent = `${s.gloss > 0 ? "+" : ""}${Math.round(s.gloss * 100)}%`;
     $("v_relief").textContent = `${Math.round(s.relief * 100)}%`;
   }
   const raw = e ? e.size * e.size * 3 : 0, bytes = s ? material(s.material).M.bytes : 0;
-  $("s_bytes").textContent = s ? bytes.toLocaleString() + " bytes" : "";
-  $("s_out").textContent = !e ? "" : e.nest ? `endless: ${e.layers} windows of ${e.size} px, each twice as wide as the last`
-    : forever ? `endless: ${piecesGrown} piece${piecesGrown === 1 ? "" : "s"} of ${e.size} px grown so far` : `${e.size} × ${e.size} px`;
+  $("s_bytes").textContent = s ? (bytes / 1024).toFixed(1) + " KB" : "";
+  $("s_out").textContent = !e ? "" : e.nest ? `${e.layers} × ${e.size}²` : forever ? `${piecesGrown} × ${e.size}²` : `${e.size}²`;
   const rawAll = e && e.nest ? raw * e.layers : forever ? raw * piecesGrown : raw;
-  $("s_raw").textContent = !e ? "" : rawAll >= 1048576 ? (rawAll / 1048576).toFixed(1) + " MB" : Math.round(rawAll / 1024) + " KB";
   $("s_ratio").textContent = e ? Math.round(rawAll / bytes).toLocaleString() + "×" : "";
-  $("s_time").textContent = !e ? "" : e.nest ? (e.ready ? e.time.toFixed(2) + " s" : "growing…") : forever ? (piecesGrown ? pieceTime.toFixed(2) + " s for the last piece" : "") : e.time.toFixed(2) + " s";
-  $("s_seed").textContent = s ? "#" + s.seed : "";
+  $("s_time").textContent = !e ? "" : e.nest ? (e.ready ? e.time.toFixed(2) + " s" : "…") : forever ? (piecesGrown ? pieceTime.toFixed(2) + " s" : "") : e.time.toFixed(2) + " s";
 }
 function change(edit, regrow) {       // apply a change to whatever is being edited
   const s = cur();
@@ -816,7 +934,7 @@ $("area").onchange = () => change(s => {
   s.area = to; s.fresh = true;
 }, true);
 $("vary").onclick = () => change(s => { s.seed++; }, true);
-$("often").oninput = () => { const v = +$("often").value; $("v_often").textContent = v === 0 ? "none" : v === 1 ? "as in the file" : `${v.toFixed(1)} × as many`; };
+$("often").oninput = () => { const v = +$("often").value; $("v_often").textContent = v ? `${v.toFixed(1)}×` : "none"; };
 $("often").onchange = () => change(s => { s.often = +$("often").value; }, true);   // regrown when the slider is let go, not at every step of it
 for (const k of ["tile", "metal", "gloss", "relief"]) $(k).oninput = () => change(s => { s[k] = +$(k).value; }, false);
 $("reset1").onclick = () => change(s => Object.assign(s, defaults(THINGS[picked])), true);
@@ -830,7 +948,7 @@ $("show").onchange = () => { panel(); draw(); };
 $("light").oninput = $("sunh").oninput = draw;
 function setScene(on) {
   scene = on;
-  $("tab_flat").classList.toggle("on", !on); $("tab_scene").classList.toggle("on", on);
+  $("tab_flat").setAttribute("aria-pressed", !on); $("tab_scene").setAttribute("aria-pressed", on);
   if (on && !meshes) { startScene(); $("show").value = "1"; }
   if (!on && !(flat.show && flat.show.maps)) $("show").value = "0";
   panel(); draw();
@@ -908,9 +1026,22 @@ if (UPLOADS) {
     started(j);
   };
 }
+// ---------- theme and panel ----------
+function setTheme(t, keep) {
+  document.documentElement.dataset.theme = t; $("themeState").textContent = t;
+  if (keep) try { localStorage.setItem("jackish:theme", t); } catch (e) { /* private mode: the switch still worked */ }
+  const c = getComputedStyle(document.documentElement).getPropertyValue("--canvas-void").trim().match(/^#(..)(..)(..)$/);
+  if (c) VOID = c.slice(1).map(h => parseInt(h, 16) / 255);
+}
+$("themeToggle").onclick = () => { setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true); draw(); };
+$("panelToggle").onclick = () => {
+  const open = $("work").classList.toggle("is-collapsed");
+  $("panelToggle").setAttribute("aria-pressed", !open); $("panelState").textContent = open ? "hidden" : "shown";
+};
+setTheme(document.documentElement.dataset.theme || "light", false);
 // start from known settings: a reloaded page must not keep an old View the browser remembered
 $("show").value = "0"; $("edges").checked = false; $("light").value = 130; $("sunh").value = 38;
-if (!Object.keys(MESHES).length) $("tab_scene").parentNode.style.display = "none";
+if (!Object.keys(MESHES).length) $("tabs").hidden = true;
 if (FIRST) { settle(flat); fit(); need(flat); panel(); } else if (!UPLOADS) fail("No materials embedded."); else { fit(); panel(); }
 </script>
 </body>
