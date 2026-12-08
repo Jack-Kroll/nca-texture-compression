@@ -9,7 +9,7 @@ as you like without ever repeating. The rules are learned from one photograph in
 *The 32 materials in `materials/`, each grown from its own file: 509 KB for all of them together. The same
 colour, normal and roughness maps as 1,024-pixel JPEGs come to about 0.9 MB for each one.*
 
-**[Try it in the browser](https://jack-kroll.github.io/nca-texture-compression/)**: a flat view to pan and zoom
+**[Try it in the browser](https://jackish.com/projects/nca/)**: a flat view to pan and zoom
 (including an endless surface that grows as you move) and a small 3D scene whose objects you can re-cover.
 It needs WebGL2 and nothing else.
 
